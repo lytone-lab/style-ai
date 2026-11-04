@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import Image from "next/image";
@@ -109,7 +109,7 @@ export default function ClosetPage() {
 
   if (isLoading) {
     return (
-      <main className="flex flex-col h-[100dvh] bg-black text-white overflow-hidden">
+      <main className="flex flex-col h-full bg-black text-white overflow-hidden">
         <header className="flex justify-between items-center px-6 py-6 border-b border-[#1A1A1A] shrink-0">
           <h1 className="font-serif text-[28px] tracking-tight">Closet.</h1>
         </header>
@@ -132,7 +132,7 @@ export default function ClosetPage() {
 
   if (groups.length === 0) {
     return (
-      <main className="flex flex-col h-[100dvh] bg-black text-white overflow-hidden">
+      <main className="flex flex-col h-full bg-black text-white overflow-hidden">
          <header className="flex justify-between items-center px-6 py-6 border-b border-[#1A1A1A] shrink-0">
           <h1 className="font-serif text-[28px] tracking-tight">Closet.</h1>
           <Link href="/dashboard" className="text-[11px] font-bold uppercase tracking-widest text-[#888] hover:text-white">Back</Link>
@@ -148,7 +148,7 @@ export default function ClosetPage() {
   }
 
   return (
-    <main className="flex flex-col h-[100dvh] bg-black text-white overflow-hidden">
+    <main className="flex flex-col h-full bg-black text-white overflow-hidden">
       <header className="flex justify-between items-center px-6 py-6 shrink-0 border-b border-[#1A1A1A]">
         <h1 className="font-serif text-[28px] tracking-tight">Closet.</h1>
         <Link href="/dashboard" className="text-[11px] font-bold uppercase tracking-widest text-[#888] hover:text-white">Back</Link>

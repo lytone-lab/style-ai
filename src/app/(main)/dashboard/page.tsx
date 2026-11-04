@@ -1,6 +1,5 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -42,13 +41,12 @@ export default function DashboardPage() {
   }, [router]);
 
   return (
-    <main className="flex flex-col h-[100dvh] bg-black text-white overflow-hidden relative">
+    <main className="flex flex-col h-full bg-black text-white overflow-hidden relative">
       <header className="flex justify-between items-center px-6 py-6 border-b border-[#1A1A1A] shrink-0">
         <h1 className="font-serif text-[28px] tracking-tight">Style.AI</h1>
-        <Link href="/closet" className="text-[11px] font-bold uppercase tracking-widest text-[#888] hover:text-white transition-colors">Closet →</Link>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 py-8 pb-32">
+      <div className="flex-1 overflow-y-auto px-6 py-8 pb-10">
         <div className="mb-10">
           <p className="text-[11px] font-bold uppercase tracking-widest text-[#00FF66] mb-2">Your Feed</p>
           <h2 className="font-serif text-[36px] leading-[1.1]">Recent<br/>Looks.</h2>
@@ -121,12 +119,7 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* Fitts's Law: Massive floating action button */}
-      <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black via-black/90 to-transparent z-10">
-        <Link href="/analyze/outfit" className="flex items-center justify-center w-full h-[72px] bg-white text-black rounded-full font-black uppercase tracking-widest text-[15px] active:scale-[0.96] transition-transform shadow-[0_0_20px_rgba(255,255,255,0.1)]">
-          + Scan New Fit
-        </Link>
-      </div>
+
     </main>
   );
 }
