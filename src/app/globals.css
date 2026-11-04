@@ -1,6 +1,6 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
-@theme {
+@theme static {
   /* Style AI design tokens: edit here to restyle the whole app */
   --color-canvas: #F5F2EC;
   --color-card: #FFFFFF;
@@ -15,10 +15,10 @@
   --radius-sheet: 1rem;
 }
 
-/* TEMP: body stays black until pages are migrated to the tokens above */
+/* Canvas and ink come from the design tokens above */
 body {
-  background-color: #000000;
-  color: #FFFFFF;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
 }

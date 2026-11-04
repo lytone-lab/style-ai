@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -71,7 +71,7 @@ function TabLink({ tab, active }: { tab: Tab; active: boolean }) {
     <Link
       href={tab.href}
       className={`flex h-full flex-col items-center justify-center gap-1 ${
-        active ? 'text-white' : 'text-[#666666]'
+        active ? 'text-ink' : 'text-muted'
       }`}
     >
       {tab.icon}
@@ -86,7 +86,7 @@ export default function BottomNav() {
 
   return (
     <nav
-      className="relative z-40 shrink-0 border-t border-[#222222] bg-black"
+      className="relative z-40 shrink-0 border-t border-line bg-canvas"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="grid h-16 grid-cols-5 items-center">
@@ -98,7 +98,7 @@ export default function BottomNav() {
           <Link
             href={SCAN_HREF}
             aria-label="Scan an outfit"
-            className="-mt-7 flex h-16 w-16 items-center justify-center rounded-full border-4 border-black bg-white text-black shadow-[0_0_0_1px_#222222] active:scale-95"
+            className="-mt-7 flex h-16 w-16 items-center justify-center rounded-full border-4 border-canvas bg-ink text-canvas shadow-[0_0_0_1px_var(--color-line)] active:scale-95"
           >
             <svg {...svg} width={30} height={30} strokeWidth={3}>
               <path d="M12 5v14M5 12h14" />
