@@ -20,6 +20,7 @@ type OutfitCheckResult = {
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const LOADING_STEPS = ["Isolating garments", "Detecting fabrics", "Mapping colors", "Calculating harmony"];
 
 export default function OutfitAnalysisPage() {
   const router = useRouter();
@@ -33,8 +34,7 @@ export default function OutfitAnalysisPage() {
   
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState("");
+  const [loadingStep, setLoadingStep] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,6 +43,15 @@ export default function OutfitAnalysisPage() {
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (isLoading) {
+      setLoadingStep(0);
+      interval = setInterval(() => { setLoadingStep((prev) => (prev < LOADING_STEPS.length - 1 ? prev + 1 : prev)); }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isLoading]);
 
   const selectFile = (selectedFile: File | undefined) => {
     if (!selectedFile) return;
@@ -91,13 +100,12 @@ export default function OutfitAnalysisPage() {
       const response = await fetch("/api/outfit-check", { method: "POST", body: formData });
       const payload = await response.json();
       
-      await new Promise(resolve => setTimeout(resolve, 3000)); 
+      await new Promise(resolve => setTimeout(resolve, 4000)); 
 
       if (!response.ok) throw new Error(payload.error || "Analysis failed.");
       
       const parsedItems: DetectedItem[] = payload.detected_items.map((item: any) => {
         const name = typeof item === "string" ? item : item?.name || "Unknown Item";
-        // NO auto-cropping. Set to null.
         return { name, cropBox: null, previewUrl: undefined };
       });
 
@@ -111,15 +119,11 @@ export default function OutfitAnalysisPage() {
 
   const commitCropBox = async (index: number, newBox: CropBox) => {
     if (!file) return;
-    
-    // Update the box in state
     setEditedItems(prev => {
       const newItems = [...prev];
       newItems[index].cropBox = newBox;
       return newItems;
     });
-
-    // Generate the preview only after they draw
     try {
       const blob = await cropImage(file, newBox);
       setEditedItems(prev => {
@@ -128,47 +132,43 @@ export default function OutfitAnalysisPage() {
         newItems[index].previewUrl = URL.createObjectURL(blob);
         return newItems;
       });
-    } catch (e) {
-      console.warn("Preview failed", e);
-    }
+    } catch (e) { console.warn("Preview failed", e); }
   };
 
+  // --- OPTIMISTIC SAVE ---
   const saveToCloset = async () => {
-    if (!file || !result || isSaving) return;
-    setIsSaving(true); setErrorMessage(null);
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { router.push("/login"); return; }
+    if (!file || !result) return;
+    
+    // 1. Instantly redirect the user. No blocking the UI.
+    router.push("/closet");
 
+    // 2. Run the heavy work in the background
     try {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
       const { removeBackground } = await import("@imgly/background-removal");
       const savedItems = [];
       
       for (let i = 0; i < editedItems.length; i++) {
         const item = editedItems[i];
-        
-        // Fallback if user didn't crop: default to center 80%
         const box = item.cropBox || { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
 
-        setSaveStatus(`Isolating item ${i + 1}/${editedItems.length}...`);
         const croppedBlob = await cropImage(file, box);
         
         let finalBlob: Blob = croppedBlob;
         try {
             finalBlob = await removeBackground(croppedBlob);
-        } catch (e) {
-            console.warn("BG removal failed", e);
-        }
+        } catch (e) { console.warn("BG removal failed", e); }
 
         const fileName = `${user.id}/${Date.now()}-${i}.png`;
         await supabase.storage.from('outfits').upload(fileName, finalBlob);
         const { data: { publicUrl } } = supabase.storage.from('outfits').getPublicUrl(fileName);
 
-        savedItems.push({ name: item.name, image_url: publicUrl });
+        savedItems.push({ name: item.name, image_url: publicUrl, price: 0 });
       }
 
-      setSaveStatus("Saving...");
-      
       await supabase.from('scans').insert({
         user_id: user.id,
         image_url: savedItems[0]?.image_url || null,
@@ -178,10 +178,9 @@ export default function OutfitAnalysisPage() {
         style_archetype: result.style_archetype,
       });
 
-      router.push("/closet");
-    } catch (error: any) {
-      setErrorMessage(error.message || "Failed to save.");
-    } finally { setIsSaving(false); setSaveStatus(""); }
+    } catch (e) {
+      console.error("Background save failed", e);
+    }
   };
 
   if (isLoading) {
@@ -190,7 +189,19 @@ export default function OutfitAnalysisPage() {
         {previewUrl && <Image src={previewUrl} alt="Blur" fill className="object-cover opacity-20 blur-xl" unoptimized />}
         <div className="relative z-10 flex flex-col gap-6 w-full max-w-[280px]">
           <h2 className="font-serif text-[24px] tracking-tight text-center mb-4 text-[#FFFFFF]">Analyzing...</h2>
-          <p className="text-center text-[13px] text-[#888] animate-pulse">Extracting garments...</p>
+          {LOADING_STEPS.map((step, index) => {
+            const isCompleted = index < loadingStep;
+            const isActive = index === loadingStep;
+            return (
+              <div key={index} className={`flex items-center gap-4 transition-all duration-300 ${isCompleted ? "opacity-50" : isActive ? "opacity-100 scale-105" : "opacity-20"}`}>
+                <div className={`h-8 w-8 rounded-full flex items-center justify-center border-2 shrink-0 ${isCompleted ? "bg-[#00FF66] border-[#00FF66]" : isActive ? "border-[#FFFFFF]" : "border-[#333333]"}`}>
+                  {isCompleted && <span className="text-[#000000] text-[16px] font-black">✓</span>}
+                  {isActive && <span className="h-3 w-3 bg-[#FFFFFF] rounded-full animate-pulse" />}
+                </div>
+                <span className={`text-[14px] font-bold uppercase tracking-widest ${isCompleted ? "text-[#888888] line-through" : "text-[#FFFFFF]"}`}>{step}</span>
+              </div>
+            );
+          })}
         </div>
       </main>
     );
@@ -286,13 +297,12 @@ export default function OutfitAnalysisPage() {
         {!result ? (
           <button onClick={analyzeOutfit} disabled={!file} className="w-full flex items-center justify-center bg-[#FFFFFF] text-[#000000] h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] disabled:opacity-50">Analyze Outfit</button>
         ) : (
-          <button onClick={saveToCloset} disabled={isSaving} className="w-full flex items-center justify-center bg-[#00FF66] text-[#000000] h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] disabled:opacity-50 shadow-[0_0_20px_rgba(0,255,102,0.2)]">
-            {isSaving ? saveStatus : "Save to Closet"}
+          <button onClick={saveToCloset} className="w-full flex items-center justify-center bg-[#00FF66] text-[#000000] h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] shadow-[0_0_20px_rgba(0,255,102,0.2)]">
+            Save to Closet
           </button>
         )}
       </div>
 
-      {/* SINGLE IMAGE CROP TOOL */}
       {isEditingItems && (
         <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/90 backdrop-blur-md w-full overflow-hidden">
           <div className="bg-[#111111] rounded-t-xl p-6 border-t border-[#222222] w-full max-w-md mx-auto max-h-[90vh] flex flex-col animate-slide-up">

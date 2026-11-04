@@ -76,3 +76,18 @@ If `npm install` hangs indefinitely or throws `ECONNRESET` (common on this netwo
 ## ROADMAP: CROP & ISOLATION TIERS
 - **Free Tier (Current):** Manual "Mobile Photoshop" crop. User drags and zooms to isolate the garment. 
 - **Paid Tier (Future):** Integrate Fal.ai. When a user scans a photo, the AI automatically segments the person, isolates each garment (even hidden ones like a shirt under a jacket), renders a full version of the occluded item, and removes the human entirely.
+
+## ACTIVE SPRINT: CPW, Dashboard, Security
+- [ ] **3. CPW Logic:** Add manual price input to items. Update DB schema. Display real CPW in Closet.
+- [ ] **2. Dashboard Layout:** Differentiate from Closet. Build a horizontal "Story" style feed.
+- [ ] **1. Path B (Privacy):** Make Storage bucket Private. Refactor to Signed URLs.
+
+## PRODUCT PHILOSOPHY: FROM MVP TO REAL APP
+- **The Problem:** The app currently feels fragmented because we were patching bugs in isolation. 
+- **The Solution:** We are moving to a **Predictable State Machine**. Every user action must have a clear visual feedback loop.
+- **The "Save" Flow:**
+  1. User taps "Save to Closet".
+  2. A sleek, blocking "Processing" overlay appears (because the AI WASM model *must* finish before we can show the images).
+  3. Once done, we show a success state (e.g., "Saved to Closet!").
+  4. The user can then choose to "View Closet" or "Scan Another".
+- **No More Silent Background Uploads:** If the user leaves the page, the upload dies. The user must wait for the AI, but we will make the wait beautiful.

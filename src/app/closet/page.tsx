@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-type ClosetItem = { id: string; name: string; wears: number; image: string; };
+type ClosetItem = { id: string; name: string; wears: number; cpw: number | null; price: number; image: string; };
 type ClosetGroup = { key: string; image: string; items: ClosetItem[]; };
 
 function resolveImageUrl(raw: string | null | undefined, supabase: ReturnType<typeof createClient>): string {
@@ -18,18 +18,20 @@ function resolveImageUrl(raw: string | null | undefined, supabase: ReturnType<ty
 function normalizeItems(rawItems: any, fallbackImage: string, supabase: ReturnType<typeof createClient>) {
   if (!Array.isArray(rawItems)) return [];
   return rawItems.map((item) => {
-    if (typeof item === "string") return { name: item, image: fallbackImage };
+    if (typeof item === "string") return { name: item, image: fallbackImage, price: 0 };
     if (typeof item === "object" && item !== null && "name" in item) {
-      return { name: item.name, image: resolveImageUrl(item.image_url, supabase) || fallbackImage };
+      return { 
+        name: item.name, 
+        image: resolveImageUrl(item.image_url, supabase) || fallbackImage,
+        price: typeof item.price === "number" ? item.price : 0
+      };
     }
-    return { name: "Unknown", image: fallbackImage };
+    return { name: "Unknown", image: fallbackImage, price: 0 };
   });
 }
 
-// FAIL-SAFE IMAGE COMPONENT
 function SafeImage({ src, alt, className, sizes }: { src: string; alt: string; className?: string; sizes?: string }) {
   const [broken, setBroken] = useState(false);
-  
   if (!src || broken) {
     return (
       <div className="absolute inset-0 bg-gradient-to-br from-[#1A1A1A] to-[#0A0A0A] flex items-center justify-center">
@@ -37,18 +39,7 @@ function SafeImage({ src, alt, className, sizes }: { src: string; alt: string; c
       </div>
     );
   }
-
-  return (
-    <Image 
-      src={src} 
-      alt={alt} 
-      fill 
-      unoptimized 
-      sizes={sizes || "100vw"} 
-      className={className || "object-cover"} 
-      onError={() => setBroken(true)} 
-    />
-  );
+  return <Image src={src} alt={alt} fill unoptimized sizes={sizes || "100vw"} className={className || "object-cover"} onError={() => setBroken(true)} />;
 }
 
 export default function ClosetPage() {
@@ -68,7 +59,7 @@ export default function ClosetPage() {
         .order("created_at", { ascending: false });
 
       if (data) {
-        const itemMap = new Map<string, { name: string; totalWears: number; image: string }>();
+        const itemMap = new Map<string, { name: string; totalWears: number; image: string; price: number }>();
         data.forEach((scan) => {
           const items = normalizeItems(scan.detected_items, resolveImageUrl(scan.image_url, supabase), supabase);
           items.forEach((item) => {
@@ -76,16 +67,22 @@ export default function ClosetPage() {
             const normalizedName = item.name.replace(/[^a-zA-Z0-9 ]/g, "").trim().toLowerCase();
             if (itemMap.has(normalizedName)) {
               const existing = itemMap.get(normalizedName)!;
-              itemMap.set(normalizedName, { ...existing, totalWears: existing.totalWears + 1, image: existing.image || item.image });
+              itemMap.set(normalizedName, { 
+                ...existing, 
+                totalWears: existing.totalWears + 1, 
+                image: existing.image || item.image,
+                price: existing.price || item.price // Use the first non-zero price found
+              });
             } else {
-              itemMap.set(normalizedName, { name: item.name, totalWears: 1, image: item.image });
+              itemMap.set(normalizedName, { name: item.name, totalWears: 1, image: item.image, price: item.price });
             }
           });
         });
         
-        const finalData = Array.from(itemMap.entries()).map(([key, d]) => ({ 
-          id: key, name: d.name, wears: d.totalWears, image: d.image 
-        }));
+        const finalData = Array.from(itemMap.entries()).map(([key, d]) => {
+          const cpw = d.price > 0 ? (d.price / d.totalWears) : null;
+          return { id: key, name: d.name, wears: d.totalWears, cpw, price: d.price, image: d.image };
+        });
         
         finalData.sort((a, b) => b.wears - a.wears);
         setCleanClosetData(finalData);
@@ -180,9 +177,16 @@ export default function ClosetPage() {
             </div>
             <div className="p-4 flex flex-col gap-1 shrink-0 bg-[#111] relative z-10">
               <h3 className="text-[14px] font-bold text-white leading-tight line-clamp-2">{groups[0].items[0]?.name}</h3>
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#888]">
-                {groups[0].items[0]?.wears} Wears
-              </span>
+              <div className="flex justify-between items-center w-full mt-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#888]">
+                  {groups[0].items[0]?.wears} Wears
+                </span>
+                {groups[0].items[0]?.cpw !== null ? (
+                  <span className="text-[12px] font-bold text-[#00FF66]">${groups[0].items[0]?.cpw?.toFixed(2)}/wear</span>
+                ) : (
+                  <Link href="/closet/edit" className="text-[10px] font-bold text-[#00FF66] uppercase hover:underline">Set Price</Link>
+                )}
+              </div>
             </div>
           </div>
 
@@ -204,9 +208,16 @@ export default function ClosetPage() {
               </div>
               <div className="p-3 flex flex-col gap-1 bg-[#111] relative z-10">
                 <h3 className="text-[12px] font-bold text-white line-clamp-1">{group.items[0]?.name}</h3>
-                <span className="text-[9px] font-black uppercase tracking-wider text-[#888]">
-                  {group.items[0]?.wears} {group.items[0]?.wears === 1 ? "Wear" : "Wears"}
-                </span>
+                <div className="flex justify-between items-center w-full mt-1">
+                  <span className="text-[9px] font-black uppercase tracking-wider text-[#888]">
+                    {group.items[0]?.wears} {group.items[0]?.wears === 1 ? "Wear" : "Wears"}
+                  </span>
+                  {group.items[0]?.cpw !== null ? (
+                    <span className="text-[10px] font-bold text-[#00FF66]">${group.items[0]?.cpw?.toFixed(2)}</span>
+                  ) : (
+                    <span className="text-[9px] font-bold text-[#555] uppercase">No Price</span>
+                  )}
+                </div>
               </div>
             </div>
           ))}
