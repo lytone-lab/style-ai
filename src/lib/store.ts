@@ -39,7 +39,7 @@ export type Item = {
 }
 
 export type ItemPatch = Partial<
-  Pick<Item, 'name' | 'category' | 'priceCents' | 'status' | 'imageUrl' | 'cutoutUrl' | 'wears'>
+  Pick<Item, 'name' | 'category' | 'priceCents' | 'status' | 'imageUrl' | 'cutoutUrl' | 'wears' | 'attrs' | 'version'>
 >
 
 export type Detection = {
@@ -127,8 +127,8 @@ const createClosetSlice: StateCreator<Store, [], [], ClosetSlice> = (set) => ({
       const cur = s.byId[id]
       if (!cur) return s
       const attrs: ItemAttrs = userEdit
-        ? { ...cur.attrs, user_edits: { ...cur.attrs.user_edits, [userEdit]: true } }
-        : cur.attrs
+        ? { ...(patch.attrs ?? cur.attrs), user_edits: { ...(patch.attrs ?? cur.attrs).user_edits, [userEdit]: true } }
+        : (patch.attrs ?? cur.attrs)
       return { byId: { ...s.byId, [id]: { ...cur, ...patch, attrs } } }
     }),
 
@@ -140,7 +140,7 @@ const createClosetSlice: StateCreator<Store, [], [], ClosetSlice> = (set) => ({
       return {
         byId: {
           ...s.byId,
-          [id]: { ...cur, name: snap.name, category: snap.category, attrs: { ...snap.attrs, user_edits: {} } },
+          [id]: { ...cur, name: snap.name, category: snap.category, attrs: { ...snap.attrs, user_edits: { crop: cur.attrs.user_edits?.crop, price: cur.attrs.user_edits?.price } } },
         },
       }
     }),

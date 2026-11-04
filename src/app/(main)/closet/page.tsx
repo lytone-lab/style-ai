@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Image from "next/image";
 import { useEffect, useState } from "react";
@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { rowToItem } from "@/lib/items";
 import { useClosetItems, useStore, type Item } from "@/lib/store";
 import EmptyState from "@/components/EmptyState";
+import ItemSheet from "@/components/ItemSheet";
 
 function money(cents: number, currency: string): string {
   try {
@@ -51,7 +52,7 @@ function SafeImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-function Tile({ item, hero = false }: { item: Item; hero?: boolean }) {
+function Tile({ item, hero = false, onOpen }: { item: Item; hero?: boolean; onOpen: (id: string) => void }) {
   const src = item.cutoutUrl || item.imageUrl || "";
   const hasPrice = item.priceCents !== null && item.priceCents > 0;
   const cpw = hasPrice && item.wears > 0 ? Math.round((item.priceCents as number) / item.wears) : null;
@@ -64,6 +65,9 @@ function Tile({ item, hero = false }: { item: Item; hero?: boolean }) {
 
   return (
     <div
+      onClick={() => { if (item.status !== "processing") onOpen(item.id); }}
+      role="button"
+      tabIndex={0}
       className={
         "flex flex-col bg-card border border-line rounded-card overflow-hidden " +
         (hero ? "col-span-1 row-span-2 h-full" : "col-span-1")
@@ -112,6 +116,7 @@ export default function ClosetPage() {
   const setItems = useStore((s) => s.setItems);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,13 +190,14 @@ export default function ClosetPage() {
       {items.length > 0 && (
         <div className="flex-1 overflow-y-auto px-5 py-8 pb-10">
           <div className="grid grid-cols-2 gap-4">
-            <Tile item={hero} hero />
+            <Tile item={hero} hero onOpen={setOpenId} />
             {rest.map((it) => (
-              <Tile key={it.id} item={it} />
+              <Tile key={it.id} item={it} onOpen={setOpenId} />
             ))}
           </div>
         </div>
       )}
+    {openId && <ItemSheet id={openId} onClose={() => setOpenId(null)} />}
     </main>
   );
 }
