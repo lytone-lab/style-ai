@@ -1,0 +1,154 @@
+﻿import { createClient } from '@/lib/supabase/client'
+import { useStore, newId, type Item } from '@/lib/store'
+import { downscaleToJpeg } from '@/lib/image'
+
+export type CropBox = { x: number; y: number; w: number; h: number }
+
+export type SaveOutfitInput = {
+  file: File
+  harmony: number
+  vibe: string
+  styleArchetype: string
+  items: { name: string; cropBox: CropBox | null }[]
+  crop: (file: File, box: CropBox) => Promise<Blob>
+}
+
+const DEFAULT_BOX: CropBox = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
+const BUCKET = 'outfits'
+
+// Synchronous part: the items exist in the store (as shimmer cards) before this returns.
+export function saveOutfit(input: SaveOutfitInput): void {
+  if (input.items.length === 0) return
+  const now = new Date().toISOString()
+  const rows: Item[] = input.items.map((it) => ({
+    id: newId(),
+    clientId: newId(),
+    name: it.name,
+    category: '',
+    priceCents: null,
+    currency: 'USD',
+    status: 'processing',
+    source: 'scan',
+    imageUrl: null,
+    cutoutUrl: null,
+    attrs: { user_edits: { crop: it.cropBox !== null } },
+    aiSnapshot: { name: it.name, category: '', attrs: {} },
+    version: 1,
+    wears: 0,
+    createdAt: now,
+  }))
+  useStore.getState().addItems(rows)
+  void run(input, rows)
+}
+
+async function run(input: SaveOutfitInput, rows: Item[]) {
+  const supabase = createClient()
+  const store = useStore.getState()
+
+  const failPending = () => {
+    for (const r of rows) {
+      const cur = useStore.getState().byId[r.id]
+      if (cur && cur.status === 'processing') store.updateItem(r.id, { status: 'failed' })
+    }
+  }
+
+  try {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { failPending(); return }
+
+    // 1. Persist the rows right away as "processing"
+    const { error: insErr } = await supabase.from('items').insert(
+      rows.map((r) => ({
+        id: r.id,
+        user_id: user.id,
+        client_id: r.clientId,
+        name: r.name,
+        status: 'processing',
+        source: 'scan',
+        attrs: r.attrs,
+        ai_snapshot: r.aiSnapshot,
+      }))
+    )
+    if (insErr) { console.error('items insert failed', insErr); failPending(); return }
+
+    // 2. Original photo + scan row (feeds the dashboard). Items continue even if this fails.
+    let photoPath: string | null = null
+    let scanId: string | null = null
+    try {
+      const photo = await downscaleToJpeg(input.file, 1024)
+      photoPath = user.id + '/scan-' + rows[0].clientId + '.jpg'
+      const up = await supabase.storage.from(BUCKET).upload(photoPath, photo, { contentType: 'image/jpeg', upsert: true })
+      if (up.error) throw up.error
+      const photoUrl = supabase.storage.from(BUCKET).getPublicUrl(photoPath).data.publicUrl
+      const { data: scan, error: scanErr } = await supabase
+        .from('scans')
+        .insert({
+          user_id: user.id,
+          image_url: photoUrl,
+          harmony_score: input.harmony,
+          detected_items: rows.map((r) => ({ name: r.name })),
+          vibe: input.vibe,
+          style_archetype: input.styleArchetype,
+        })
+        .select('id')
+        .single()
+      if (scanErr) throw scanErr
+      scanId = scan.id
+    } catch (e) {
+      console.warn('scan photo/row failed (items continue)', e)
+    }
+
+    // 3. Cutouts, one at a time (the WASM model is heavy)
+    let mod: typeof import('@imgly/background-removal') | null = null
+    try {
+      mod = await import('@imgly/background-removal')
+    } catch (e) {
+      console.warn('background removal unavailable', e)
+    }
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      const src = input.items[i]
+      try {
+        const cropped = await input.crop(input.file, src.cropBox ?? DEFAULT_BOX)
+        const small = await downscaleToJpeg(cropped, 1024)
+        let out: Blob = small
+        let ext = 'jpg'
+        if (mod) {
+          try {
+            out = await mod.removeBackground(small)
+            ext = 'png'
+          } catch (e) {
+            console.warn('background removal failed', e)
+          }
+        }
+        const path = user.id + '/' + row.id + '.' + ext
+        const up = await supabase.storage.from(BUCKET).upload(path, out, {
+          contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
+          upsert: true,
+        })
+        if (up.error) throw up.error
+        const url = supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl
+
+        const { error: updErr } = await supabase
+          .from('items')
+          .update({ status: 'ready', cutout_path: path, image_path: photoPath, scan_id: scanId })
+          .eq('id', row.id)
+        if (updErr) throw updErr
+
+        // Scanning an outfit counts as wearing it
+        const { error: wearErr } = await supabase.from('wear_logs').insert({ user_id: user.id, item_id: row.id })
+        if (wearErr) console.warn('wear log failed', wearErr)
+
+        store.updateItem(row.id, { status: 'ready', cutoutUrl: url, wears: wearErr ? 0 : 1 })
+      } catch (e) {
+        console.error('item save failed', e)
+        await supabase.from('items').update({ status: 'failed' }).eq('id', row.id)
+        store.updateItem(row.id, { status: 'failed' })
+      }
+    }
+  } catch (e) {
+    console.error('saveOutfit failed', e)
+    failPending()
+  }
+}

@@ -1,227 +1,214 @@
-"use client";
+﻿"use client";
 
-import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { rowToItem } from "@/lib/items";
+import { useClosetItems, useStore, type Item } from "@/lib/store";
+import EmptyState from "@/components/EmptyState";
 
-type ClosetItem = { id: string; name: string; wears: number; cpw: number | null; price: number; image: string; };
-type ClosetGroup = { key: string; image: string; items: ClosetItem[]; };
-
-function resolveImageUrl(raw: string | null | undefined, supabase: ReturnType<typeof createClient>): string {
-  if (!raw) return "";
-  if (raw.startsWith("http")) return raw;
-  return supabase.storage.from("outfits").getPublicUrl(raw).data.publicUrl ?? "";
+function money(cents: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD" }).format(cents / 100);
+  } catch {
+    return "$" + (cents / 100).toFixed(2);
+  }
 }
 
-function normalizeItems(rawItems: any, fallbackImage: string, supabase: ReturnType<typeof createClient>) {
-  if (!Array.isArray(rawItems)) return [];
-  return rawItems.map((item) => {
-    if (typeof item === "string") return { name: item, image: fallbackImage, price: 0 };
-    if (typeof item === "object" && item !== null && "name" in item) {
-      return { 
-        name: item.name, 
-        image: resolveImageUrl(item.image_url, supabase) || fallbackImage,
-        price: typeof item.price === "number" ? item.price : 0
-      };
-    }
-    return { name: "Unknown", image: fallbackImage, price: 0 };
-  });
+function Shimmer({ label }: { label?: string }) {
+  return (
+    <div className="absolute inset-0 overflow-hidden bg-line">
+      <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+      {label && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="text-[9px] font-black uppercase tracking-widest text-muted">{label}</span>
+        </div>
+      )}
+    </div>
+  );
 }
 
-function SafeImage({ src, alt, className, sizes }: { src: string; alt: string; className?: string; sizes?: string }) {
+function SafeImage({ src, alt }: { src: string; alt: string }) {
   const [broken, setBroken] = useState(false);
   if (!src || broken) {
     return (
-      <div className="absolute inset-0 bg-gradient-to-br from-line to-card flex items-center justify-center">
-        <span className="text-[10px] text-muted font-bold uppercase tracking-widest">No Image</span>
+      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-line to-card">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-muted">No Image</span>
       </div>
     );
   }
-  return <Image src={src} alt={alt} fill unoptimized sizes={sizes || "100vw"} className={className || "object-cover"} onError={() => setBroken(true)} />;
+  return (
+    <Image
+      src={src}
+      alt={alt}
+      fill
+      unoptimized
+      sizes="(max-width: 448px) 45vw, 220px"
+      className="object-contain p-2"
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
+function Tile({ item, hero = false }: { item: Item; hero?: boolean }) {
+  const src = item.cutoutUrl || item.imageUrl || "";
+  const hasPrice = item.priceCents !== null && item.priceCents > 0;
+  const cpw = hasPrice && item.wears > 0 ? Math.round((item.priceCents as number) / item.wears) : null;
+  const wearsLabel =
+    item.status === "processing"
+      ? "Saving"
+      : item.status === "failed"
+        ? "Save failed"
+        : item.wears + (item.wears === 1 ? " Wear" : " Wears");
+
+  return (
+    <div
+      className={
+        "flex flex-col bg-card border border-line rounded-card overflow-hidden " +
+        (hero ? "col-span-1 row-span-2 h-full" : "col-span-1")
+      }
+    >
+      <div className={"relative w-full bg-line " + (hero ? "flex-1 min-h-[220px]" : "aspect-square")}>
+        {item.status === "processing" ? (
+          <Shimmer label="Isolating" />
+        ) : item.status === "failed" ? (
+          <div className="absolute inset-0 flex items-center justify-center bg-line">
+            <span className="text-[9px] font-black uppercase tracking-widest text-accent">Save failed</span>
+          </div>
+        ) : (
+          <SafeImage src={src} alt={item.name} />
+        )}
+        {hero && item.status === "ready" && (
+          <div className="absolute top-3 left-3 bg-accent text-white px-2 py-1 rounded-md">
+            <span className="text-[9px] font-black uppercase tracking-wider">Latest</span>
+          </div>
+        )}
+      </div>
+      <div className={"relative z-10 flex flex-col gap-1 bg-card " + (hero ? "p-4" : "p-3")}>
+        <h3 className={hero ? "text-[14px] font-bold text-ink leading-tight line-clamp-2" : "text-[12px] font-bold text-ink line-clamp-1"}>
+          {item.name}
+        </h3>
+        <div className="mt-1 flex w-full items-center justify-between">
+          <span className="text-[9px] font-black uppercase tracking-wider text-muted">{wearsLabel}</span>
+          {cpw !== null ? (
+            <span className="text-[10px] font-bold text-accent">
+              {money(cpw, item.currency)}
+              {hero ? "/wear" : ""}
+            </span>
+          ) : (
+            <span className="text-[9px] font-bold uppercase text-muted">No price</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function ClosetPage() {
   const router = useRouter();
-  const [cleanClosetData, setCleanClosetData] = useState<ClosetItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const items = useClosetItems();
+  const hydrated = useStore((s) => s.hydrated);
+  const setItems = useStore((s) => s.setItems);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    const fetchCloset = async () => {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { router.push("/login"); return; }
-
-      const { data } = await supabase.from("scans")
-        .select("detected_items, image_url")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
-
-      if (data) {
-        const itemMap = new Map<string, { name: string; totalWears: number; image: string; price: number }>();
-        data.forEach((scan) => {
-          const items = normalizeItems(scan.detected_items, resolveImageUrl(scan.image_url, supabase), supabase);
-          items.forEach((item) => {
-            if (!item.name || !item.name.trim()) return;
-            const normalizedName = item.name.replace(/[^a-zA-Z0-9 ]/g, "").trim().toLowerCase();
-            if (itemMap.has(normalizedName)) {
-              const existing = itemMap.get(normalizedName)!;
-              itemMap.set(normalizedName, { 
-                ...existing, 
-                totalWears: existing.totalWears + 1, 
-                image: existing.image || item.image,
-                price: existing.price || item.price // Use the first non-zero price found
-              });
-            } else {
-              itemMap.set(normalizedName, { name: item.name, totalWears: 1, image: item.image, price: item.price });
-            }
-          });
-        });
-        
-        const finalData = Array.from(itemMap.entries()).map(([key, d]) => {
-          const cpw = d.price > 0 ? (d.price / d.totalWears) : null;
-          return { id: key, name: d.name, wears: d.totalWears, cpw, price: d.price, image: d.image };
-        });
-        
-        finalData.sort((a, b) => b.wears - a.wears);
-        setCleanClosetData(finalData);
+    let cancelled = false;
+    (async () => {
+      try {
+        const supabase = createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (cancelled) return;
+        if (!user) { router.push("/login"); return; }
+        const { data, error } = await supabase
+          .from("items")
+          .select("*, wear_logs(count)")
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false });
+        if (cancelled) return;
+        if (error) { setLoadError(error.message); return; }
+        setLoadError(null);
+        setItems((data ?? []).map((row: any) => rowToItem(row, supabase)));
+      } catch (e: any) {
+        if (!cancelled) setLoadError(e?.message || "Network error");
       }
-      setIsLoading(false);
-    };
-    fetchCloset();
-  }, [router]);
+    })();
+    return () => { cancelled = true; };
+  }, [router, setItems, attempt]);
 
-  const groups = useMemo<ClosetGroup[]>(() => {
-    const byImage = new Map<string, ClosetItem[]>();
-    const orphans: ClosetItem[] = [];
-    for (const item of cleanClosetData) {
-      if (!item.image) { orphans.push(item); continue; }
-      const bucket = byImage.get(item.image);
-      if (bucket) bucket.push(item);
-      else byImage.set(item.image, [item]);
-    }
-    const out: ClosetGroup[] = [];
-    for (const [image, items] of byImage) out.push({ key: image, image, items });
-    for (const item of orphans) out.push({ key: `noimg-${item.id}`, image: "", items: [item] });
-    return out;
-  }, [cleanClosetData]);
-
-  if (isLoading) {
-    return (
-      <main className="flex flex-col h-full bg-canvas text-ink overflow-hidden">
-        <header className="flex justify-between items-center px-6 py-6 border-b border-line shrink-0">
-          <h1 className="font-serif text-[28px] tracking-tight">Closet.</h1>
-        </header>
-        <div className="flex-1 px-5 py-8">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-1 row-span-2 aspect-[3/4] bg-card border border-line rounded-card relative overflow-hidden">
-               <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-            </div>
-            <div className="aspect-square bg-card border border-line rounded-card relative overflow-hidden">
-               <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-            </div>
-            <div className="aspect-square bg-card border border-line rounded-card relative overflow-hidden">
-               <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-            </div>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
-  if (groups.length === 0) {
-    return (
-      <main className="flex flex-col h-full bg-canvas text-ink overflow-hidden">
-         <header className="flex justify-between items-center px-6 py-6 border-b border-line shrink-0">
-          <h1 className="font-serif text-[28px] tracking-tight">Closet.</h1>
-        </header>
-        <div className="flex-1 flex items-center justify-center p-6 text-center">
-          <div>
-            <p className="font-serif text-[24px] mb-2 text-ink">Wardrobe empty.</p>
-            <Link href="/analyze/outfit" className="text-[13px] text-accent underline underline-offset-4">Scan your first item</Link>
-          </div>
-        </div>
-      </main>
-    );
-  }
+  const showSkeleton = !hydrated && items.length === 0 && !loadError;
+  const showError = !hydrated && items.length === 0 && !!loadError;
+  const showEmpty = hydrated && items.length === 0;
+  const [hero, ...rest] = items;
 
   return (
     <main className="flex flex-col h-full bg-canvas text-ink overflow-hidden">
       <header className="flex justify-between items-center px-6 py-6 shrink-0 border-b border-line">
         <h1 className="font-serif text-[28px] tracking-tight">Closet.</h1>
+        {items.length > 0 && (
+          <span className="text-[11px] font-bold uppercase tracking-widest text-muted">
+            {items.length} {items.length === 1 ? "piece" : "pieces"}
+          </span>
+        )}
       </header>
-      
-      <div className="flex-1 overflow-y-auto px-5 py-8 pb-10">
-        <div className="grid grid-cols-2 gap-4">
-          
-          {/* HERO DROP CAP */}
-          <div className="col-span-1 row-span-2 flex flex-col bg-card border border-line rounded-card overflow-hidden h-full">
-            <div className="relative flex-1 w-full bg-line">
-              <SafeImage 
-                src={groups[0].image} 
-                alt={groups[0].items[0]?.name || "Hero item"} 
-                sizes="(max-width: 448px) 45vw, 220px" 
-                className="object-cover object-top"
-              />
-              <div className="absolute top-3 left-3 bg-accent text-white px-2 py-1 rounded-md">
-                <span className="text-[9px] font-black uppercase tracking-wider">Top Item</span>
-              </div>
-              {groups[0].items.length > 1 && (
-                <span className="absolute bottom-3 right-3 bg-black/80 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded border border-white/20">
-                  +{groups[0].items.length - 1}
-                </span>
-              )}
+
+      {showSkeleton && (
+        <div className="flex-1 px-5 py-8">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="col-span-1 row-span-2 aspect-[3/4] bg-card border border-line rounded-card relative overflow-hidden">
+              <Shimmer />
             </div>
-            <div className="p-4 flex flex-col gap-1 shrink-0 bg-card relative z-10">
-              <h3 className="text-[14px] font-bold text-ink leading-tight line-clamp-2">{groups[0].items[0]?.name}</h3>
-              <div className="flex justify-between items-center w-full mt-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-muted">
-                  {groups[0].items[0]?.wears} Wears
-                </span>
-                {groups[0].items[0]?.cpw !== null ? (
-                  <span className="text-[12px] font-bold text-accent">${groups[0].items[0]?.cpw?.toFixed(2)}/wear</span>
-                ) : (
-                  <Link href="/closet/edit" className="text-[10px] font-bold text-accent uppercase hover:underline">Set Price</Link>
-                )}
-              </div>
+            <div className="aspect-square bg-card border border-line rounded-card relative overflow-hidden">
+              <Shimmer />
+            </div>
+            <div className="aspect-square bg-card border border-line rounded-card relative overflow-hidden">
+              <Shimmer />
             </div>
           </div>
-
-          {/* THE REST */}
-          {groups.slice(1).map((group) => (
-            <div key={group.key} className="col-span-1 flex flex-col bg-card border border-line rounded-card overflow-hidden">
-              <div className="relative w-full aspect-square bg-line">
-                <SafeImage 
-                  src={group.image} 
-                  alt={group.items[0]?.name || "Clothing item"} 
-                  sizes="(max-width: 448px) 45vw, 220px" 
-                  className="object-cover"
-                />
-                {group.items.length > 1 && (
-                  <span className="absolute top-2 right-2 bg-black/80 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded border border-white/20">
-                    +{group.items.length - 1}
-                  </span>
-                )}
-              </div>
-              <div className="p-3 flex flex-col gap-1 bg-card relative z-10">
-                <h3 className="text-[12px] font-bold text-ink line-clamp-1">{group.items[0]?.name}</h3>
-                <div className="flex justify-between items-center w-full mt-1">
-                  <span className="text-[9px] font-black uppercase tracking-wider text-muted">
-                    {group.items[0]?.wears} {group.items[0]?.wears === 1 ? "Wear" : "Wears"}
-                  </span>
-                  {group.items[0]?.cpw !== null ? (
-                    <span className="text-[10px] font-bold text-accent">${group.items[0]?.cpw?.toFixed(2)}</span>
-                  ) : (
-                    <span className="text-[9px] font-bold text-muted uppercase">No Price</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-
         </div>
-      </div>
+      )}
+
+      {showError && (
+        <EmptyStateRetry message={loadError as string} onRetry={() => setAttempt((n) => n + 1)} />
+      )}
+
+      {showEmpty && (
+        <EmptyState
+          title="Your closet is empty"
+          body="Scan an outfit and every piece lands here, ready to track."
+          actionHref="/analyze/outfit"
+          actionLabel="Scan your first outfit"
+        />
+      )}
+
+      {items.length > 0 && (
+        <div className="flex-1 overflow-y-auto px-5 py-8 pb-10">
+          <div className="grid grid-cols-2 gap-4">
+            <Tile item={hero} hero />
+            {rest.map((it) => (
+              <Tile key={it.id} item={it} />
+            ))}
+          </div>
+        </div>
+      )}
     </main>
+  );
+}
+
+function EmptyStateRetry({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-1 items-center justify-center p-8 text-center">
+      <div className="flex max-w-[280px] flex-col items-center gap-3">
+        <h2 className="font-serif text-[24px] leading-tight">Couldn&apos;t load your closet</h2>
+        <p className="text-[12px] text-muted break-words">{message}</p>
+        <button
+          onClick={onRetry}
+          className="mt-2 inline-flex h-12 items-center justify-center rounded-full bg-ink px-6 text-[12px] font-black uppercase tracking-widest text-canvas active:scale-95"
+        >
+          Try again
+        </button>
+      </div>
+    </div>
   );
 }

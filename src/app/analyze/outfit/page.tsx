@@ -1,10 +1,11 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import Image from "next/image";
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { saveOutfit } from "@/lib/saveOutfit";
 
 type CropBox = { x: number; y: number; w: number; h: number };
 type DetectedItem = { name: string; cropBox: CropBox | null; previewUrl?: string };
@@ -136,51 +137,18 @@ export default function OutfitAnalysisPage() {
   };
 
   // --- OPTIMISTIC SAVE ---
-  const saveToCloset = async () => {
-    if (!file || !result) return;
-    
-    // 1. Instantly redirect the user. No blocking the UI.
+  // Items go into the store instantly (shimmer cards); cutouts happen in the background.
+  const saveToCloset = () => {
+    if (!file || !result || editedItems.length === 0) return;
+    saveOutfit({
+      file,
+      harmony: result.harmony_score,
+      vibe: result.vibe,
+      styleArchetype: result.style_archetype,
+      items: editedItems.map((it) => ({ name: it.name, cropBox: it.cropBox })),
+      crop: cropImage,
+    });
     router.push("/closet");
-
-    // 2. Run the heavy work in the background
-    try {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { removeBackground } = await import("@imgly/background-removal");
-      const savedItems = [];
-      
-      for (let i = 0; i < editedItems.length; i++) {
-        const item = editedItems[i];
-        const box = item.cropBox || { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
-
-        const croppedBlob = await cropImage(file, box);
-        
-        let finalBlob: Blob = croppedBlob;
-        try {
-            finalBlob = await removeBackground(croppedBlob);
-        } catch (e) { console.warn("BG removal failed", e); }
-
-        const fileName = `${user.id}/${Date.now()}-${i}.png`;
-        await supabase.storage.from('outfits').upload(fileName, finalBlob);
-        const { data: { publicUrl } } = supabase.storage.from('outfits').getPublicUrl(fileName);
-
-        savedItems.push({ name: item.name, image_url: publicUrl, price: 0 });
-      }
-
-      await supabase.from('scans').insert({
-        user_id: user.id,
-        image_url: savedItems[0]?.image_url || null,
-        harmony_score: result.harmony_score,
-        detected_items: savedItems,
-        vibe: result.vibe,
-        style_archetype: result.style_archetype,
-      });
-
-    } catch (e) {
-      console.error("Background save failed", e);
-    }
   };
 
   if (isLoading) {

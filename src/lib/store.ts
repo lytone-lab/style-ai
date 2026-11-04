@@ -1,4 +1,4 @@
-﻿import { create, type StateCreator } from 'zustand'
+import { create, type StateCreator } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 
 /* ============================ Types ============================ */
@@ -34,11 +34,12 @@ export type Item = {
   attrs: ItemAttrs
   aiSnapshot: AiSnapshot | null
   version: number // server-owned; the store never bumps it
+  wears: number // counted from wear_logs
   createdAt: string
 }
 
 export type ItemPatch = Partial<
-  Pick<Item, 'name' | 'category' | 'priceCents' | 'status' | 'imageUrl' | 'cutoutUrl'>
+  Pick<Item, 'name' | 'category' | 'priceCents' | 'status' | 'imageUrl' | 'cutoutUrl' | 'wears'>
 >
 
 export type Detection = {
@@ -95,6 +96,9 @@ const createClosetSlice: StateCreator<Store, [], [], ClosetSlice> = (set) => ({
       for (const it of items) {
         byId[it.id] = it
         order.push(it.id)
+        // a stale server copy must not undo a save that already finished locally
+        const local = s.byId[it.id]
+        if (local && local.status !== 'processing' && it.status === 'processing') byId[it.id] = local
       }
       // Keep items that are still processing locally but not on the server yet.
       for (const id of s.order) {
