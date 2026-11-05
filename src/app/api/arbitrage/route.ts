@@ -33,9 +33,9 @@ export async function GET() {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
       body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
+        model: "qwen/qwen3.8-27b",
         temperature: 0.4,
-        max_tokens: 200,
+        max_tokens: 800,
         messages: [
           {
             role: "system",
@@ -51,7 +51,7 @@ export async function GET() {
     if (!response.ok) throw new Error("Groq API failed: " + (await response.text()).slice(0, 300));
 
     const payload = await response.json();
-    const raw = JSON.parse(payload.choices[0].message.content);
+    const raw = JSON.parse(String(payload.choices[0].message.content).replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json/gi, "").replace(/```/g, "").trim());
     const item = typeof raw?.item === "string" ? raw.item.trim() : "";
     const reason = typeof raw?.reason === "string" ? raw.reason.trim() : "";
     if (!item || item.length > 60) return NextResponse.json({ item: null, reason: "" });
