@@ -1,6 +1,7 @@
-﻿import { createClient } from '@/lib/supabase/client'
+import { createClient } from '@/lib/supabase/client'
 import { useStore, newId, type Item } from '@/lib/store'
 import { downscaleToJpeg } from '@/lib/image'
+import { ensureHydrated } from '@/lib/items'
 
 export type CropBox = { x: number; y: number; w: number; h: number }
 
@@ -17,7 +18,57 @@ const DEFAULT_BOX: CropBox = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
 const BUCKET = 'outfits'
 
 // Synchronous part: the items exist in the store (as shimmer cards) before this returns.
-export function saveOutfit(input: SaveOutfitInput): void {
+let busy = false
+
+function norm(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+// Garments already in the closet get a wear logged instead of a duplicate item.
+async function splitKnown(input: SaveOutfitInput): Promise<SaveOutfitInput> {
+  try { await ensureHydrated() } catch (e) { console.warn('closet not loaded, skipping match', e) }
+  const state = useStore.getState()
+  const known = new Map<string, Item>()
+  for (const id of state.order) {
+    const it = state.byId[id]
+    if (it && it.status === 'ready' && !known.has(norm(it.name))) known.set(norm(it.name), it)
+  }
+  const used = new Set<string>()
+  const fresh: SaveOutfitInput['items'] = []
+  const worn: Item[] = []
+  for (const it of input.items) {
+    const hit = known.get(norm(it.name))
+    if (hit && !used.has(hit.id)) { used.add(hit.id); worn.push(hit) } else fresh.push(it)
+  }
+  if (worn.length > 0) void logWears(worn)
+  return { ...input, items: fresh }
+}
+
+async function logWears(items: Item[]) {
+  try {
+    const supabase = createClient()
+    const { error } = await supabase.from('wear_logs').insert(items.map((it) => ({ item_id: it.id })))
+    if (error) throw error
+    for (const it of items) {
+      const cur = useStore.getState().byId[it.id]
+      if (cur) useStore.getState().updateItem(it.id, { wears: cur.wears + 1 })
+    }
+  } catch (e) {
+    console.warn('wear log failed', e)
+  }
+}
+
+export async function saveOutfit(original: SaveOutfitInput): Promise<void> {
+  if (busy || original.items.length === 0) return
+  busy = true
+  try {
+    saveInner(await splitKnown(original))
+  } finally {
+    busy = false
+  }
+}
+
+function saveInner(input: SaveOutfitInput): void {
   if (input.items.length === 0) return
   const now = new Date().toISOString()
   const rows: Item[] = input.items.map((it) => ({

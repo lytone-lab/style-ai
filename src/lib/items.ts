@@ -1,5 +1,5 @@
-﻿import type { createClient } from '@/lib/supabase/client'
-import type { Item } from '@/lib/store'
+import { createClient } from '@/lib/supabase/client'
+import { useStore, type Item } from '@/lib/store'
 
 type Client = ReturnType<typeof createClient>
 
@@ -32,4 +32,23 @@ export function rowToItem(row: any, supabase: Client): Item {
     wears: Number(wearsRaw) || 0,
     createdAt: row.created_at,
   }
+}
+
+let inflight: Promise<void> | null = null
+
+// Loads the closet once per session if nothing has loaded it yet.
+export function ensureHydrated(): Promise<void> {
+  if (useStore.getState().hydrated) return Promise.resolve()
+  if (inflight) return inflight
+  inflight = (async () => {
+    const supabase = createClient()
+    const { data, error } = await supabase
+      .from('items')
+      .select('*, wear_logs(count)')
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+    if (error) throw new Error(error.message)
+    useStore.getState().setItems((data ?? []).map((row: any) => rowToItem(row, supabase)))
+  })().finally(() => { inflight = null })
+  return inflight
 }

@@ -206,9 +206,9 @@ export default function OutfitAnalysisPage() {
 
   // --- OPTIMISTIC SAVE ---
   // Items go into the store instantly (shimmer cards); cutouts happen in the background.
-  const saveToCloset = () => {
+  const saveToCloset = async () => {
     if (!file || !result || editedItems.length === 0) return;
-    saveOutfit({
+    await saveOutfit({
       file,
       harmony: result.harmony_score,
       vibe: result.vibe,

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Image from "next/image";
 import { useRef, useState } from "react";
@@ -151,6 +151,23 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
     });
   };
 
+  const wearAgain = () => {
+    enqueue(async () => {
+      const before = useStore.getState().byId[id];
+      if (!before) return;
+      updateItem(id, { wears: before.wears + 1 });
+      try {
+        const supabase = createClient();
+        const { error: wearErr } = await supabase.from("wear_logs").insert({ item_id: id });
+        if (wearErr) throw wearErr;
+        setError(null);
+      } catch (e: any) {
+        updateItem(id, { wears: before.wears });
+        setError(e?.message || "Couldn't log the wear.");
+      }
+    });
+  };
+
   const close = () => {
     commitName();
     if (parsePrice(priceDraft).ok) commitPrice();
@@ -221,6 +238,13 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
                 {cpw !== null ? money(cpw, item.currency) + " per wear" : "Add a price to see cost per wear"}
               </span>
             </div>
+
+            <button
+              onClick={wearAgain}
+              className="mt-3 h-12 w-full rounded-full bg-ink text-[12px] font-black uppercase tracking-widest text-canvas active:scale-95"
+            >
+              I wore this today
+            </button>
 
             {error && <p className="mt-3 text-[12px] font-bold text-accent">{error}</p>}
 
