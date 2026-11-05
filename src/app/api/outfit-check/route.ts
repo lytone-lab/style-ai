@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -91,6 +91,37 @@ function isOutfitCheckResult(value: unknown): value is OutfitCheckResult {
   return new Set(result.three_fixes.map((fix) => fix.trim().toLocaleLowerCase())).size === 3;
 }
 
+function toText(v: unknown): string {
+  if (typeof v === "string") return v.trim();
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    for (const k of ["name", "item", "label", "color", "hex", "fix", "description", "text"]) {
+      if (typeof o[k] === "string") return (o[k] as string).trim();
+    }
+  }
+  return "";
+}
+
+function toTextList(v: unknown): string[] {
+  const arr = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [];
+  return arr.map(toText).filter(Boolean);
+}
+
+// Models often return slightly off shapes (objects instead of strings, "85" instead of 85). Clean that up first.
+function normalizeResult(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  const r = value as Record<string, unknown>;
+  const score = typeof r.harmony_score === "string" ? parseFloat(r.harmony_score) : r.harmony_score;
+  return {
+    detected_items: toTextList(r.detected_items),
+    dominant_colors: toTextList(r.dominant_colors),
+    harmony_score: typeof score === "number" && Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : score,
+    occasion_fit: toText(r.occasion_fit),
+    three_fixes: toTextList(r.three_fixes).slice(0, 3),
+    vibe: toText(r.vibe),
+    style_archetype: toText(r.style_archetype),
+  };
+}
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -153,10 +184,14 @@ export async function POST(request: Request) {
   if (!responseText) return NextResponse.json({ error: "Groq returned no outfit feedback." }, { status: 502 });
 
   let result: unknown;
-  try { result = JSON.parse(responseText.replace(/```json/gi, "").replace(/```/g, "").trim()); } 
+  try { result = JSON.parse(String(responseText).replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json/gi, "").replace(/```/g, "").trim()); } 
   catch { return NextResponse.json({ error: "Groq returned invalid JSON." }, { status: 502 }); }
 
-  if (!isOutfitCheckResult(result)) return NextResponse.json({ error: "Groq returned feedback in an invalid format." }, { status: 502 });
+  result = normalizeResult(result);
+  if (!isOutfitCheckResult(result)) {
+    console.error("Outfit check: invalid shape from model. Parsed reply:", JSON.stringify(result).slice(0, 1500));
+    return NextResponse.json({ error: "Groq returned feedback in an invalid format." }, { status: 502 });
+  }
 
   return NextResponse.json(result);
 }
