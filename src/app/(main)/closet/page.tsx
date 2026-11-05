@@ -59,6 +59,8 @@ function Tile({ item, hero = false, onOpen }: { item: Item; hero?: boolean; onOp
   const wearsLabel =
     item.status === "processing"
       ? "Saving"
+      : item.status === "wishlist"
+        ? "Wishlist"
       : item.status === "failed"
         ? "Save failed"
         : item.wears + (item.wears === 1 ? " Wear" : " Wears");

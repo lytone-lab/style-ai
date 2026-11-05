@@ -1,9 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { ensureHydrated } from "@/lib/items";
+import { hasPending } from "@/lib/outbox";
+import { newId, useStore, type Item } from "@/lib/store";
+import EmptyState from "@/components/EmptyState";
+
+const DISMISS_KEY = "style-ai:dismissed-gaps";
+const GAP_KEY = "style-ai:gap";
+
+type Gap = { item: string; reason: string };
 
 function resolveImageUrl(raw: string | null | undefined, supabase: ReturnType<typeof createClient>): string {
   if (!raw) return "";
@@ -11,34 +21,157 @@ function resolveImageUrl(raw: string | null | undefined, supabase: ReturnType<ty
   return supabase.storage.from("outfits").getPublicUrl(raw).data.publicUrl ?? "";
 }
 
+function readDismissed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(DISMISS_KEY) || "[]");
+    return Array.isArray(v) ? v.map((x) => String(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function addDismissed(name: string) {
+  try {
+    const list = readDismissed();
+    list.push(name.toLowerCase());
+    localStorage.setItem(DISMISS_KEY, JSON.stringify(list.slice(-50)));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [scans, setScans] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [gap, setGap] = useState<Gap | null>(null);
+  const [gapState, setGapState] = useState<"idle" | "saving" | "saved">("idle");
+  const [gapError, setGapError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchScans = async () => {
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { router.push("/login"); return; }
-      
-      // FIX: Filter by user_id to prevent data leaks
-      const { data } = await supabase.from("scans")
+
+      const { data } = await supabase
+        .from("scans")
         .select("*")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false })
         .limit(10);
-      
-      const processedScans = (data || []).map(scan => ({
-        ...scan,
-        image_url: resolveImageUrl(scan.image_url, supabase)
-      }));
-      
-      setScans(processedScans);
+
+      setScans((data || []).map((scan) => ({ ...scan, image_url: resolveImageUrl(scan.image_url, supabase) })));
       setIsLoading(false);
     };
     fetchScans();
   }, [router]);
+
+  // Offline scan waiting?
+  useEffect(() => {
+    const check = () => { hasPending().then(setPending); };
+    setOnline(navigator.onLine);
+    check();
+    const goOnline = () => { setOnline(true); check(); };
+    const goOffline = () => setOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, []);
+
+  // Gap suggestion (cached per closet size so Groq is not called on every visit)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await ensureHydrated();
+        const st = useStore.getState();
+        const ready = st.order.map((id) => st.byId[id]).filter((i) => i && i.status === "ready");
+        if (ready.length < 3) return;
+        const key = String(ready.length);
+
+        try {
+          const c = JSON.parse(localStorage.getItem(GAP_KEY) || "null");
+          if (c && c.n === key && c.item) {
+            if (!cancelled && !readDismissed().includes(String(c.item).toLowerCase())) setGap({ item: c.item, reason: c.reason || "" });
+            return;
+          }
+        } catch { /* ignore a bad cache */ }
+
+        const res = await fetch("/api/arbitrage");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.item) return;
+        try { localStorage.setItem(GAP_KEY, JSON.stringify({ n: key, item: data.item, reason: data.reason || "" })); } catch { /* ignore */ }
+        if (cancelled || readDismissed().includes(String(data.item).toLowerCase())) return;
+        setGap({ item: data.item, reason: data.reason || "" });
+      } catch {
+        /* no card is better than a broken card */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const harmony = useMemo(() => {
+    const nums = scans.map((s) => s.harmony_score).filter((n): n is number => typeof n === "number");
+    return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : null;
+  }, [scans]);
+
+  const saveToWishlist = async () => {
+    if (!gap || gapState === "saving") return;
+    setGapState("saving");
+    setGapError(null);
+    try {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Please log in again.");
+      const name = gap.item.charAt(0).toUpperCase() + gap.item.slice(1);
+      const item: Item = {
+        id: newId(),
+        clientId: newId(),
+        name,
+        category: "",
+        priceCents: null,
+        currency: "USD",
+        status: "wishlist",
+        source: "gap",
+        imageUrl: null,
+        cutoutUrl: null,
+        attrs: {},
+        aiSnapshot: { name, category: "", attrs: {} },
+        version: 1,
+        wears: 0,
+        createdAt: new Date().toISOString(),
+      };
+      const { error } = await supabase.from("items").insert({
+        id: item.id,
+        user_id: user.id,
+        client_id: item.clientId,
+        name,
+        status: "wishlist",
+        source: "gap",
+        attrs: {},
+        ai_snapshot: item.aiSnapshot,
+      });
+      if (error) throw new Error(error.message);
+      useStore.getState().addItems([item]);
+      addDismissed(gap.item);
+      setGapState("saved");
+    } catch (e: any) {
+      setGapError(e?.message || "Couldn't save to your wishlist.");
+      setGapState("idle");
+    }
+  };
+
+  const dismissGap = () => {
+    if (gap) addDismissed(gap.item);
+    setGap(null);
+  };
 
   return (
     <main className="flex flex-col h-full bg-canvas text-ink overflow-hidden relative">
@@ -47,13 +180,68 @@ export default function DashboardPage() {
       </header>
 
       <div className="flex-1 overflow-y-auto px-6 py-8 pb-10">
-        <div className="mb-10">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-accent mb-2">Your Feed</p>
-          <h2 className="font-serif text-[36px] leading-[1.1]">Recent<br/>Looks.</h2>
+        <div className="mb-8 flex items-end justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-accent mb-2">Your Feed</p>
+            <h2 className="font-serif text-[36px] leading-[1.1]">Recent<br/>Looks.</h2>
+          </div>
+          {harmony !== null && (
+            <div className="shrink-0 rounded-card border border-line bg-card px-4 py-3 text-right">
+              <p className="text-[9px] font-black uppercase tracking-widest text-muted">Avg harmony</p>
+              <p className="text-[24px] font-black leading-none">
+                {harmony}
+                <span className="text-[11px] font-bold text-muted">/100</span>
+              </p>
+            </div>
+          )}
         </div>
 
+        {pending && (
+          <Link href="/scan" className="mb-6 block rounded-card border border-line bg-card p-5 active:scale-[0.99]">
+            <p className="text-[10px] font-black uppercase tracking-widest text-accent">
+              {online ? "Finish your scan" : "Scan waiting for connection"}
+            </p>
+            <p className="mt-1 text-[13px] text-muted">
+              {online
+                ? "Your saved photo is ready to analyze."
+                : "Your photo is saved and will be analyzed when you are back online."}
+            </p>
+            <p className="mt-3 text-[11px] font-black uppercase tracking-widest">Open &rarr;</p>
+          </Link>
+        )}
+
+        {gap && (
+          <section className="mb-6 rounded-card border border-line bg-card p-5">
+            <p className="text-[10px] font-black uppercase tracking-widest text-accent">A gap in your closet</p>
+            <h3 className="mt-1 font-serif text-[24px] leading-tight capitalize">{gap.item}</h3>
+            {gap.reason && <p className="mt-2 text-[13px] text-muted">{gap.reason}</p>}
+            {gapState === "saved" ? (
+              <p className="mt-4 text-[12px] font-bold">
+                Saved to your wishlist.{" "}
+                <Link href="/closet" className="underline underline-offset-4">View closet</Link>
+              </p>
+            ) : (
+              <div className="mt-4 flex gap-3">
+                <button
+                  onClick={dismissGap}
+                  className="h-12 flex-1 rounded-full border border-line text-[12px] font-black uppercase tracking-widest text-muted active:scale-95"
+                >
+                  Not for me
+                </button>
+                <button
+                  onClick={saveToWishlist}
+                  disabled={gapState === "saving"}
+                  className="h-12 flex-1 rounded-full bg-ink text-[12px] font-black uppercase tracking-widest text-canvas active:scale-95 disabled:opacity-50"
+                >
+                  {gapState === "saving" ? "Saving..." : "Save to wishlist"}
+                </button>
+              </div>
+            )}
+            {gapError && <p className="mt-3 text-[12px] font-bold text-accent">{gapError}</p>}
+          </section>
+        )}
+
         {isLoading ? (
-          // SKELETON LOADER (Doherty Threshold)
           <div className="flex flex-col gap-6">
             {[1, 2].map((i) => (
               <div key={i} className="bg-card border border-line rounded-card overflow-hidden flex flex-col relative">
@@ -76,10 +264,12 @@ export default function DashboardPage() {
             ))}
           </div>
         ) : scans.length === 0 ? (
-          <div className="border border-dashed border-line rounded-card p-8 text-center mt-10">
-            <p className="font-serif text-[20px] mb-2 text-ink">Your runway is empty.</p>
-            <p className="text-[13px] text-muted">Upload your first fit to get AI styling.</p>
-          </div>
+          <EmptyState
+            title="Your runway is empty"
+            body="Scan your first outfit to get AI styling."
+            actionHref="/scan"
+            actionLabel="Scan an outfit"
+          />
         ) : (
           <div className="flex flex-col gap-6">
             {scans.map((scan) => (
@@ -92,19 +282,17 @@ export default function DashboardPage() {
                       <span className="text-[10px] font-black uppercase tracking-widest text-muted">Image Unavailable</span>
                     </div>
                   )}
-                  
-                  {/* Von Restorff Effect: The score pops out */}
                   <div className="absolute top-4 right-4 bg-white text-black px-3 py-1 rounded-full shadow-lg">
                     <span className="text-[12px] font-black">{scan.harmony_score}/100</span>
                   </div>
                 </div>
-                
+
                 <div className="p-5">
                   <p className="text-[10px] font-bold uppercase tracking-widest text-accent mb-1">{scan.vibe}</p>
                   <h3 className="font-serif text-[22px] mb-3">{scan.style_archetype}</h3>
                   <div className="flex flex-wrap gap-2">
                     {scan.detected_items?.slice(0, 3).map((item: any, i: number) => {
-                      const itemName = typeof item === 'string' ? item : item?.name || "Unknown";
+                      const itemName = typeof item === "string" ? item : item?.name || "Unknown";
                       return (
                         <span key={i} className="text-[11px] bg-canvas text-ink px-3 py-1 rounded-full border border-line">
                           {itemName}
@@ -118,8 +306,6 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
-
-
     </main>
   );
 }

@@ -168,6 +168,22 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
     });
   };
 
+  const markBought = () => {
+    enqueue(async () => {
+      const before = useStore.getState().byId[id];
+      if (!before) return;
+      updateItem(id, { status: "ready" });
+      try {
+        const v = await persist(id, { status: "ready", acquired_on: new Date().toISOString().slice(0, 10) }, before.version);
+        updateItem(id, { version: v });
+        setError(null);
+      } catch (e: any) {
+        updateItem(id, { status: before.status });
+        setError(e?.message || "Couldn't update the item.");
+      }
+    });
+  };
+
   const close = () => {
     commitName();
     if (parsePrice(priceDraft).ok) commitPrice();
@@ -240,10 +256,10 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
             </div>
 
             <button
-              onClick={wearAgain}
+              onClick={item.status === "wishlist" ? markBought : wearAgain}
               className="mt-3 h-12 w-full rounded-full bg-ink text-[12px] font-black uppercase tracking-widest text-canvas active:scale-95"
             >
-              I wore this today
+              {item.status === "wishlist" ? "I bought it" : "I wore this today"}
             </button>
 
             {error && <p className="mt-3 text-[12px] font-bold text-accent">{error}</p>}

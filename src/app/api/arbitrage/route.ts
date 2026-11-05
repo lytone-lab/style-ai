@@ -1,54 +1,67 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
+export const runtime = "nodejs";
+
 export async function GET() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { data: rows, error } = await supabase
+    .from("items")
+    .select("name, status")
+    .in("status", ["ready", "wishlist"])
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(80);
+  if (error) return NextResponse.json({ error: "Couldn't read your closet." }, { status: 500 });
+
+  const clean = (v: unknown) => String(v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  const owned = Array.from(new Set((rows ?? []).filter((r) => r.status === "ready").map((r) => clean(r.name)).filter(Boolean)));
+  const everything = (rows ?? []).map((r) => clean(r.name)).filter(Boolean);
+
+  if (owned.length < 3) {
+    return NextResponse.json({ item: null, reason: "Save at least 3 pieces to get suggestions." });
+  }
+
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) return NextResponse.json({ error: "Suggestions are not configured." }, { status: 503 });
+
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    const { data: scans } = await supabase.from("scans").select("detected_items").eq("user_id", user.id);
-    
-    if (!scans || scans.length === 0) {
-      return NextResponse.json({ item: "Basics", reason: "Scan a few outfits first so we can analyze your wardrobe gaps." });
-    }
-
-    // FIX: Safely extract item names whether they are strings or objects
-    const allItems = scans.flatMap(s => s.detected_items || []).map((item: any) => {
-      if (typeof item === "string") return item.toLowerCase();
-      if (typeof item === "object" && item?.name) return item.name.toLowerCase();
-      return "";
-    }).filter(Boolean);
-
-    if (allItems.length === 0) {
-      return NextResponse.json({ item: "Basics", reason: "Your closet needs more items before we can find gaps." });
-    }
-
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) return NextResponse.json({ error: "Missing Groq API Key" }, { status: 500 });
-
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
       body: JSON.stringify({
         model: "llama-3.3-70b-versatile",
+        temperature: 0.4,
+        max_tokens: 200,
         messages: [
-          { role: "system", content: "You are a fashion stylist. Based on the user's closet items, suggest ONE missing item that would unlock many new outfit combinations. Return JSON: { 'item': 'Name', 'reason': 'Short reason' }" },
-          { role: "user", content: `My closet: ${allItems.slice(0, 50).join(", ")}` }
+          {
+            role: "system",
+            content:
+              'You are a fashion stylist. From the user\'s closet, suggest ONE garment or accessory type they are missing that would unlock many new outfit combinations. It must not already be in the closet. Return only JSON: {"item": "short name", "reason": "one sentence, max 20 words"}.',
+          },
+          { role: "user", content: "My closet: " + owned.slice(0, 50).join(", ") },
         ],
-        response_format: { type: "json_object" }
-      })
+        response_format: { type: "json_object" },
+      }),
+      signal: AbortSignal.timeout(20_000),
     });
+    if (!response.ok) throw new Error("Groq API failed: " + (await response.text()).slice(0, 300));
 
-    if (!response.ok) throw new Error("Groq API failed");
-    
     const payload = await response.json();
-    const result = JSON.parse(payload.choices[0].message.content);
-    return NextResponse.json(result);
+    const raw = JSON.parse(payload.choices[0].message.content);
+    const item = typeof raw?.item === "string" ? raw.item.trim() : "";
+    const reason = typeof raw?.reason === "string" ? raw.reason.trim() : "";
+    if (!item || item.length > 60) return NextResponse.json({ item: null, reason: "" });
 
-  } catch (error) {
-    // FIX: Honest fallback instead of fake math
-    return NextResponse.json({ item: "White Tee", reason: "A versatile base layer pairs with almost anything." });
+    const it = clean(item);
+    if (everything.some((n) => n.includes(it) || it.includes(n))) return NextResponse.json({ item: null, reason: "" });
+
+    return NextResponse.json({ item, reason });
+  } catch (e) {
+    console.error("arbitrage failed:", e);
+    return NextResponse.json({ error: "Suggestion unavailable." }, { status: 502 });
   }
 }

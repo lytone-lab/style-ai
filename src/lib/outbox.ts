@@ -1,4 +1,4 @@
-﻿// One pending scan photo, kept in IndexedDB so it survives leaving the page.
+// One pending scan photo, kept in IndexedDB so it survives leaving the page.
 const DB_NAME = 'style-ai'
 const STORE = 'pending-scan'
 const KEY = 'current'
@@ -43,4 +43,13 @@ export async function takePending(): Promise<Blob | null> {
 
 export async function clearPending(): Promise<void> {
   try { await run('readwrite', (s) => s.delete(KEY)) } catch { /* nothing to clear */ }
+}
+
+export async function hasPending(): Promise<boolean> {
+  try {
+    const n = await run<number>('readonly', (s) => s.count())
+    return n > 0
+  } catch {
+    return false
+  }
 }

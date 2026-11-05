@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -32,7 +32,7 @@ export default function ProfilePage() {
   const [since, setSince] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pieces = useStore((s) => s.order.length);
+  const pieces = useStore((s) => s.order.filter((id) => s.byId[id]?.status !== "wishlist").length);
   const hydrated = useStore((s) => s.hydrated);
 
   useEffect(() => {
