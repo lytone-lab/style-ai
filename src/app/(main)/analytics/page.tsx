@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
@@ -53,7 +53,7 @@ function Locked({ title, note }: { title: string; note: string }) {
 export default function AnalyticsPage() {
   const items = useClosetItems();
   const hydrated = useStore((s) => s.hydrated);
-  const [days, setDays] = useState<string[] | null>(null);
+  const [logs, setLogs] = useState<{ worn_on: string; item_id: string; outfit_id: string | null }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,11 +66,11 @@ export default function AnalyticsPage() {
         since.setDate(since.getDate() - 7 * WEEKS);
         const { data, error: err } = await supabase
           .from("wear_logs")
-          .select("worn_on")
-          .gte("worn_on", since.toISOString().slice(0, 10));
+          .select("worn_on, item_id, outfit_id")
+          .order("worn_on", { ascending: false }).limit(5000);
         if (cancelled) return;
         if (err) throw new Error(err.message);
-        setDays((data ?? []).map((r: any) => r.worn_on as string));
+        setLogs((data ?? []) as { worn_on: string; item_id: string; outfit_id: string | null }[]);
       } catch (e: any) {
         if (!cancelled) setError(e?.message || "Couldn't load analytics.");
       }
@@ -97,13 +97,45 @@ export default function AnalyticsPage() {
       d.setDate(d.getDate() - 7 * (WEEKS - 1 - k));
       return { start: d, label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }), wears: 0 };
     });
-    for (const s of days ?? []) {
+    for (const lg of logs ?? []) {
+      const s = lg.worn_on;
       const ws = weekStart(parseDay(s)).getTime();
       const b = buckets.find((x) => x.start.getTime() === ws);
       if (b) b.wears += 1;
     }
-    return { ready, priced, value, totalWears, ranked, maxCpw, mostWorn, weekly: buckets.map((b) => ({ label: b.label, wears: b.wears })) };
-  }, [items, days]);
+    // versatility: distinct outfits per piece
+    const outfitsByItem = new Map<string, Set<string>>();
+    const allOutfits = new Set<string>();
+    for (const lg of logs ?? []) {
+      if (!lg.outfit_id) continue;
+      allOutfits.add(lg.outfit_id);
+      const set = outfitsByItem.get(lg.item_id) ?? new Set<string>();
+      set.add(lg.outfit_id);
+      outfitsByItem.set(lg.item_id, set);
+    }
+    const versatile = ready
+      .map((i) => ({ item: i, outfits: outfitsByItem.get(i.id)?.size ?? 0 }))
+      .filter((x) => x.outfits > 0)
+      .sort((a, b) => b.outfits - a.outfits);
+    const flexible = ready.filter((i) => (outfitsByItem.get(i.id)?.size ?? 0) >= 3).length;
+    const versatility = ready.length > 0 ? Math.round((flexible / ready.length) * 100) : 0;
+    const outfitCount = allOutfits.size;
+
+    // colors, weighted by wears
+    const colorMap = new Map<string, { name: string; hex: string; wears: number }>();
+    let colored = 0;
+    for (const i of ready) {
+      const c = i.attrs.colors?.[0];
+      if (!c) continue;
+      colored += 1;
+      const cur = colorMap.get(c.name) ?? { name: c.name, hex: c.hex, wears: 0 };
+      cur.wears += Math.max(i.wears, 1);
+      colorMap.set(c.name, cur);
+    }
+    const colors = [...colorMap.values()].sort((a, b) => b.wears - a.wears).slice(0, 6);
+    const colorTotal = colors.reduce((s, c) => s + c.wears, 0);
+    return { versatile, versatility, outfitCount, colors, colorTotal, colored, ready, priced, value, totalWears, ranked, maxCpw, mostWorn, weekly: buckets.map((b) => ({ label: b.label, wears: b.wears })) };
+  }, [items, logs]);
 
   const loading = !hydrated && items.length === 0 && !error;
 
@@ -212,8 +244,63 @@ export default function AnalyticsPage() {
             </Card>
           )}
 
-          <Locked title="Versatility index" note="Unlocks once wears are linked to outfits. Coming in the next update." />
-          <Locked title="Most worn colors" note="Unlocks once each piece has a detected color. Coming in the next update." />
+          {m.outfitCount >= 3 ? (
+            <Card title="Versatility index">
+              <div className="flex items-baseline gap-2">
+                <span className="font-serif text-[40px] leading-none">{m.versatility}</span>
+                <span className="text-[12px] font-bold text-muted">/ 100</span>
+              </div>
+              <p className="mt-2 text-[11px] text-muted">Share of your pieces worn in 3 or more different outfits.</p>
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-line">
+                <div className="h-full rounded-full bg-ink" style={{ width: Math.max(2, m.versatility) + "%" }} />
+              </div>
+              <ul className="mt-4 space-y-2">
+                {m.versatile.slice(0, 3).map(({ item, outfits }) => (
+                  <li key={item.id} className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-[13px] font-bold">{item.name}</span>
+                    <span className="shrink-0 text-[11px] font-black uppercase tracking-wider text-muted">
+                      {outfits} {outfits === 1 ? "outfit" : "outfits"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : (
+            <Locked
+              title="Versatility index"
+              note={"Scan " + (3 - m.outfitCount) + " more " + (3 - m.outfitCount === 1 ? "outfit" : "outfits") + " to unlock. Each piece is scored by how many different outfits it appears in."}
+            />
+          )}
+          {m.colors.length > 0 ? (
+            <Card title="Most worn colors">
+              <ul className="space-y-3">
+                {m.colors.map((c) => (
+                  <li key={c.name}>
+                    <div className="mb-1 flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 text-[13px] font-bold capitalize">
+                        <span className="inline-block h-4 w-4 rounded-full border border-line" style={{ backgroundColor: c.hex }} />
+                        {c.name}
+                      </span>
+                      <span className="text-[11px] font-black text-muted">{Math.round((c.wears / m.colorTotal) * 100)}%</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
+                      <div
+                        className="h-full rounded-full border border-line"
+                        style={{ width: Math.max(4, Math.round((c.wears / m.colorTotal) * 100)) + "%", backgroundColor: c.hex }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {m.colored < m.ready.length && (
+                <p className="mt-4 text-[11px] text-muted">
+                  Colors are detected from new scans. {m.ready.length - m.colored} older pieces have none yet.
+                </p>
+              )}
+            </Card>
+          ) : (
+            <Locked title="Most worn colors" note="Colors are detected from new scans. Save an outfit to see them here." />
+          )}
         </div>
       )}
     </main>

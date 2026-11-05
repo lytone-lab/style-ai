@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useStore, newId, type Item } from '@/lib/store'
 import { downscaleToJpeg } from '@/lib/image'
 import { ensureHydrated } from '@/lib/items'
+import { dominantColor } from '@/lib/color'
 
 export type CropBox = { x: number; y: number; w: number; h: number }
 
@@ -25,7 +26,7 @@ function norm(name: string): string {
 }
 
 // Garments already in the closet get a wear logged instead of a duplicate item.
-async function splitKnown(input: SaveOutfitInput): Promise<SaveOutfitInput> {
+async function splitKnown(input: SaveOutfitInput, outfitId: string): Promise<SaveOutfitInput> {
   try { await ensureHydrated() } catch (e) { console.warn('closet not loaded, skipping match', e) }
   const state = useStore.getState()
   const known = new Map<string, Item>()
@@ -40,14 +41,14 @@ async function splitKnown(input: SaveOutfitInput): Promise<SaveOutfitInput> {
     const hit = known.get(norm(it.name))
     if (hit && !used.has(hit.id)) { used.add(hit.id); worn.push(hit) } else fresh.push(it)
   }
-  if (worn.length > 0) void logWears(worn)
+  if (worn.length > 0) void logWears(worn, outfitId)
   return { ...input, items: fresh }
 }
 
-async function logWears(items: Item[]) {
+async function logWears(items: Item[], outfitId: string) {
   try {
     const supabase = createClient()
-    const { error } = await supabase.from('wear_logs').insert(items.map((it) => ({ item_id: it.id })))
+    const { error } = await supabase.from('wear_logs').insert(items.map((it) => ({ item_id: it.id, outfit_id: outfitId })))
     if (error) throw error
     for (const it of items) {
       const cur = useStore.getState().byId[it.id]
@@ -62,13 +63,14 @@ export async function saveOutfit(original: SaveOutfitInput): Promise<void> {
   if (busy || original.items.length === 0) return
   busy = true
   try {
-    saveInner(await splitKnown(original))
+    const outfitId = newId()
+    saveInner(await splitKnown(original, outfitId), outfitId)
   } finally {
     busy = false
   }
 }
 
-function saveInner(input: SaveOutfitInput): void {
+function saveInner(input: SaveOutfitInput, outfitId: string): void {
   if (input.items.length === 0) return
   const now = new Date().toISOString()
   const rows: Item[] = input.items.map((it) => ({
@@ -89,10 +91,10 @@ function saveInner(input: SaveOutfitInput): void {
     createdAt: now,
   }))
   useStore.getState().addItems(rows)
-  void run(input, rows)
+  void run(input, rows, outfitId)
 }
 
-async function run(input: SaveOutfitInput, rows: Item[]) {
+async function run(input: SaveOutfitInput, rows: Item[], outfitId: string) {
   const supabase = createClient()
   const store = useStore.getState()
 
@@ -173,6 +175,11 @@ async function run(input: SaveOutfitInput, rows: Item[]) {
             console.warn('background removal failed', e)
           }
         }
+        let finalAttrs = row.attrs
+        if (ext === 'png') {
+          const dom = await dominantColor(out)
+          if (dom) finalAttrs = { ...row.attrs, colors: [{ hex: dom.hex, name: dom.name, pct: 1 }] }
+        }
         const path = user.id + '/' + row.id + '.' + ext
         const up = await supabase.storage.from(BUCKET).upload(path, out, {
           contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
@@ -183,15 +190,15 @@ async function run(input: SaveOutfitInput, rows: Item[]) {
 
         const { error: updErr } = await supabase
           .from('items')
-          .update({ status: 'ready', cutout_path: path, image_path: photoPath, scan_id: scanId })
+          .update({ status: 'ready', cutout_path: path, image_path: photoPath, scan_id: scanId, attrs: finalAttrs })
           .eq('id', row.id)
         if (updErr) throw updErr
 
         // Scanning an outfit counts as wearing it
-        const { error: wearErr } = await supabase.from('wear_logs').insert({ user_id: user.id, item_id: row.id })
+        const { error: wearErr } = await supabase.from('wear_logs').insert({ user_id: user.id, item_id: row.id, outfit_id: outfitId })
         if (wearErr) console.warn('wear log failed', wearErr)
 
-        store.updateItem(row.id, { status: 'ready', cutoutUrl: url, wears: wearErr ? 0 : 1 })
+        store.updateItem(row.id, { status: 'ready', cutoutUrl: url, wears: wearErr ? 0 : 1, attrs: finalAttrs })
       } catch (e) {
         console.error('item save failed', e)
         await supabase.from('items').update({ status: 'failed' }).eq('id', row.id)
