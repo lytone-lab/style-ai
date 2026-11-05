@@ -1,4 +1,4 @@
-﻿import Link from "next/link";
+import Link from "next/link";
 import { WaitlistForm } from "@/components/waitlist-form";
 
 export default function LandingPage() {
@@ -30,7 +30,7 @@ export default function LandingPage() {
             </div>
           </Link>
 
-          <Link href="/analyze/outfit" className="bg-[#111111] border border-[#222222] rounded-[2rem] p-6 block active:scale-[0.98] transition-transform">
+          <Link href="/scan" className="bg-[#111111] border border-[#222222] rounded-[2rem] p-6 block active:scale-[0.98] transition-transform">
             <div className="flex justify-between items-end mb-4">
               <p className="text-[17px] font-bold text-[#FFFFFF]">Outfit Harmony</p>
               <span className="text-[32px] font-black text-[#00FF66] leading-none tracking-tighter">92<span className="text-[16px] text-[#888888]">%</span></span>
@@ -48,7 +48,7 @@ export default function LandingPage() {
       </div>
 
       <div className="px-6 pb-12 pt-4 shrink-0 z-10 bg-gradient-to-t from-black via-black to-transparent">
-        <Link href="/analyze/outfit" className="w-full flex items-center justify-center bg-[#FFFFFF] text-[#000000] h-[76px] rounded-full active:scale-[0.96] transition-transform shadow-[0_0_20px_rgba(255,255,255,0.1)]">
+        <Link href="/scan" className="w-full flex items-center justify-center bg-[#FFFFFF] text-[#000000] h-[76px] rounded-full active:scale-[0.96] transition-transform shadow-[0_0_20px_rgba(255,255,255,0.1)]">
           <span className="text-[18px] font-black uppercase tracking-[0.1em]">Scan Outfit</span>
         </Link>
       </div>

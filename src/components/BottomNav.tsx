@@ -64,7 +64,7 @@ const RIGHT: Tab[] = [
 ]
 
 // TEMPORARY: points at the existing scan page. Becomes "/scan" in the scan phase.
-const SCAN_HREF = '/analyze/outfit'
+const SCAN_HREF = '/scan'
 
 function TabLink({ tab, active }: { tab: Tab; active: boolean }) {
   return (

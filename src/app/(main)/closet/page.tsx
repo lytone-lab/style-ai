@@ -182,7 +182,7 @@ export default function ClosetPage() {
         <EmptyState
           title="Your closet is empty"
           body="Scan an outfit and every piece lands here, ready to track."
-          actionHref="/analyze/outfit"
+          actionHref="/scan"
           actionLabel="Scan your first outfit"
         />
       )}

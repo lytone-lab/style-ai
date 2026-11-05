@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import Image from "next/image";
@@ -163,7 +163,7 @@ export default function EditPricesPage() {
         {items.length === 0 && (
           <div className="text-center py-12">
             <p className="text-[13px] text-[#555]">No items found in your closet.</p>
-            <Link href="/analyze/outfit" className="text-[13px] text-[#00FF66] underline underline-offset-4 mt-2 block">Scan your first item</Link>
+            <Link href="/scan" className="text-[13px] text-[#00FF66] underline underline-offset-4 mt-2 block">Scan your first item</Link>
           </div>
         )}
       </div>

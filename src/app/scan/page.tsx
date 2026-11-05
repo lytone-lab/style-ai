@@ -231,7 +231,7 @@ export default function OutfitAnalysisPage() {
             const isActive = index === loadingStep;
             return (
               <div key={index} className={`flex items-center gap-4 transition-all duration-300 ${isCompleted ? "opacity-50" : isActive ? "opacity-100 scale-105" : "opacity-20"}`}>
-                <div className={`h-8 w-8 rounded-full flex items-center justify-center border-2 shrink-0 ${isCompleted ? "bg-[#00FF66] border-[#00FF66]" : isActive ? "border-[#FFFFFF]" : "border-[#333333]"}`}>
+                <div className={`h-8 w-8 rounded-full flex items-center justify-center border-2 shrink-0 ${isCompleted ? "bg-canvas border-canvas" : isActive ? "border-[#FFFFFF]" : "border-[#333333]"}`}>
                   {isCompleted && <span className="text-[#000000] text-[16px] font-black">✓</span>}
                   {isActive && <span className="h-3 w-3 bg-[#FFFFFF] rounded-full animate-pulse" />}
                 </div>
@@ -268,7 +268,7 @@ export default function OutfitAnalysisPage() {
             <h1 className="font-serif text-[36px] leading-[1.05]">Analysis <br />complete.</h1>
             
             <div className="bg-[#111111] border border-[#222222] rounded-lg p-6 flex flex-col shrink-0 w-full overflow-hidden">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-[#00FF66] mb-2">{result.vibe}</p>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-canvas mb-2">{result.vibe}</p>
               <h2 className="font-serif text-[24px] mb-3 leading-tight truncate">{result.style_archetype}</h2>
               <p className="text-[13px] text-[#888888] leading-relaxed line-clamp-3">{result.occasion_fit}</p>
             </div>
@@ -310,7 +310,7 @@ export default function OutfitAnalysisPage() {
                   className="flex items-center justify-center bg-[#111] border border-[#333] rounded-md p-2.5 active:scale-95 transition-transform"
                   aria-label="Edit crops"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#00FF66" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F5F2EC" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
                   </svg>
                 </button>
@@ -321,7 +321,7 @@ export default function OutfitAnalysisPage() {
               <p className="text-[11px] font-bold uppercase tracking-widest text-[#888888] px-1">Three Fixes</p>
               {result.three_fixes.map((fix, i) => (
                 <div key={i} className="bg-[#111111] border border-[#222222] rounded-lg p-5 flex gap-4 w-full overflow-hidden">
-                  <span className="text-[14px] font-black text-[#00FF66] mt-0.5 shrink-0">0{i+1}</span>
+                  <span className="text-[14px] font-black text-canvas mt-0.5 shrink-0">0{i+1}</span>
                   <p className="text-[13px] text-[#CCCCCC] leading-relaxed min-w-0">{fix}</p>
                 </div>
               ))}
@@ -334,7 +334,7 @@ export default function OutfitAnalysisPage() {
         {!result ? (
           <button onClick={analyzeOutfit} disabled={!file} className="w-full flex items-center justify-center bg-[#FFFFFF] text-[#000000] h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] disabled:opacity-50">Analyze Outfit</button>
         ) : (
-          <button onClick={saveToCloset} className="w-full flex items-center justify-center bg-[#00FF66] text-[#000000] h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] shadow-[0_0_20px_rgba(0,255,102,0.2)]">
+          <button onClick={saveToCloset} className="w-full flex items-center justify-center bg-canvas text-ink h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px]">
             Save to Closet
           </button>
         )}
@@ -373,7 +373,7 @@ export default function OutfitAnalysisPage() {
                       key={i} 
                       onClick={() => setActiveEditIndex(i)}
                       className={`flex flex-col items-center p-2 rounded-lg border shrink-0 w-[90px] transition-colors ${
-                        activeEditIndex === i ? 'border-[#00FF66] bg-[#1A1A1A]' : 'border-[#222] bg-[#0B0B0B]'
+                        activeEditIndex === i ? 'border-canvas bg-[#1A1A1A]' : 'border-[#222] bg-[#0B0B0B]'
                       }`}
                     >
                        <div className="relative w-14 h-14 mb-2 rounded-md overflow-hidden bg-black flex items-center justify-center">
@@ -463,7 +463,7 @@ function CropBoxEditor({ imageUrl, box, onChange, onComplete }: { imageUrl: stri
       
       {box.w > 0 && (
         <div 
-          className="absolute border border-[#00FF66] shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none"
+          className="absolute border border-canvas shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none"
           style={{ 
             left: `${box.x * 100}%`, 
             top: `${box.y * 100}%`, 
@@ -471,10 +471,10 @@ function CropBoxEditor({ imageUrl, box, onChange, onComplete }: { imageUrl: stri
             height: `${box.h * 100}%` 
           }}
         >
-          <div className="absolute top-0 left-0 w-2 h-2 bg-[#00FF66] -translate-x-1/2 -translate-y-1/2" />
-          <div className="absolute top-0 right-0 w-2 h-2 bg-[#00FF66] translate-x-1/2 -translate-y-1/2" />
-          <div className="absolute bottom-0 left-0 w-2 h-2 bg-[#00FF66] -translate-x-1/2 translate-y-1/2" />
-          <div className="absolute bottom-0 right-0 w-2 h-2 bg-[#00FF66] translate-x-1/2 translate-y-1/2" />
+          <div className="absolute top-0 left-0 w-2 h-2 bg-canvas -translate-x-1/2 -translate-y-1/2" />
+          <div className="absolute top-0 right-0 w-2 h-2 bg-canvas translate-x-1/2 -translate-y-1/2" />
+          <div className="absolute bottom-0 left-0 w-2 h-2 bg-canvas -translate-x-1/2 translate-y-1/2" />
+          <div className="absolute bottom-0 right-0 w-2 h-2 bg-canvas translate-x-1/2 translate-y-1/2" />
         </div>
       )}
     </div>
