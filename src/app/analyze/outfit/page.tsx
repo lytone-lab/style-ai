@@ -6,6 +6,9 @@ import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { saveOutfit } from "@/lib/saveOutfit";
+import { downscaleToJpeg } from "@/lib/image";
+import { putPending, takePending, clearPending } from "@/lib/outbox";
+import ScanStatus from "@/components/ScanStatus";
 
 type CropBox = { x: number; y: number; w: number; h: number };
 type DetectedItem = { name: string; cropBox: CropBox | null; previewUrl?: string };
@@ -19,7 +22,7 @@ type OutfitCheckResult = {
   style_archetype: string;
 };
 
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const LOADING_STEPS = ["Isolating garments", "Detecting fabrics", "Mapping colors", "Calculating harmony"];
 
@@ -37,6 +40,53 @@ export default function OutfitAnalysisPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [slow, setSlow] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const [queued, setQueued] = useState(false);
+  const [autoRun, setAutoRun] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const cancelledRef = useRef(false);
+  const retryRef = useRef(false);
+  const restoredRef = useRef(false);
+
+  const cancelAnalysis = () => { cancelledRef.current = true; abortRef.current?.abort(); };
+  const retryAnalysis = () => { retryRef.current = true; cancelledRef.current = true; abortRef.current?.abort(); };
+
+  // "Still working..." at 8s, Retry/Cancel at 25s
+  useEffect(() => {
+    if (!isLoading) { setSlow(false); setStuck(false); return; }
+    const t1 = setTimeout(() => setSlow(true), 8000);
+    const t2 = setTimeout(() => setStuck(true), 25000);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [isLoading]);
+
+  // Resume a scan that was saved while offline
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    (async () => {
+      const blob = await takePending();
+      if (!blob) return;
+      setFile(new File([blob], "saved-scan.jpg", { type: blob.type || "image/jpeg" }));
+      if (navigator.onLine) setAutoRun(true); else setQueued(true);
+    })();
+  }, []);
+
+  // Back online: analyze the saved photo automatically
+  useEffect(() => {
+    if (!queued) return;
+    const onOnline = () => { setQueued(false); setAutoRun(true); };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [queued]);
+
+  // Runs analysis for resumed scans and for Retry
+  useEffect(() => {
+    if (!autoRun || !file) return;
+    setAutoRun(false);
+    analyzeOutfit();
+  }, [autoRun, file]);
 
   useEffect(() => {
     if (!file) { setPreviewUrl(null); return; }
@@ -58,8 +108,8 @@ export default function OutfitAnalysisPage() {
     if (!selectedFile) return;
     setErrorMessage(null); setResult(null); setEditedItems([]); setIsEditingItems(false);
     if (!ACCEPTED_TYPES.includes(selectedFile.type)) { setFile(null); setErrorMessage("Choose a JPEG, PNG, or WebP image."); return; }
-    if (selectedFile.size > MAX_FILE_BYTES) { setFile(null); setErrorMessage("Choose an image smaller than 4 MB."); return; }
-    setFile(selectedFile);
+    if (selectedFile.size > MAX_FILE_BYTES) { setFile(null); setErrorMessage("Choose an image smaller than 15 MB."); return; }
+    setFile(selectedFile); void clearPending();
   };
 
   const handleFileInput = (event: ChangeEvent<HTMLInputElement>) => { selectFile(event.target.files?.[0]); event.target.value = ""; };
@@ -95,13 +145,21 @@ export default function OutfitAnalysisPage() {
   const analyzeOutfit = async () => {
     if (!file || isLoading) return;
     setIsLoading(true); setErrorMessage(null); setResult(null);
-    const formData = new FormData(); formData.append("image", file);
+    const startedAt = Date.now();
+    cancelledRef.current = false;
+    let uploadBlob: Blob = file;
+    try { uploadBlob = await downscaleToJpeg(file, 1024); } catch { /* fall back to the original */ }
+    const formData = new FormData();
+    formData.append("image", new File([uploadBlob], "scan.jpg", { type: uploadBlob.type || "image/jpeg" }));
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const hardTimeout = setTimeout(() => controller.abort(), 45000);
     
     try {
-      const response = await fetch("/api/outfit-check", { method: "POST", body: formData });
+      const response = await fetch("/api/outfit-check", { method: "POST", body: formData, signal: controller.signal });
       const payload = await response.json();
       
-      await new Promise(resolve => setTimeout(resolve, 4000)); 
+      { const wait = 4000 - (Date.now() - startedAt); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); } 
 
       if (!response.ok) throw new Error(payload.error || "Analysis failed.");
       
@@ -111,11 +169,21 @@ export default function OutfitAnalysisPage() {
       });
 
       setResult(payload);
-      setEditedItems(parsedItems);
+      setEditedItems(parsedItems); void clearPending();
       
     } catch (error: any) {
-      setErrorMessage(error.message);
-    } finally { setIsLoading(false); }
+      const msg = String(error?.message || "");
+      const looksOffline = (typeof navigator !== "undefined" && !navigator.onLine) || /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
+      if (error?.name === "AbortError") {
+        if (!cancelledRef.current) setErrorMessage("That took too long. Please try again.");
+      } else if (looksOffline) {
+        if (file) void putPending(file);
+        setQueued(true);
+        setErrorMessage("You're offline. Your photo is saved and will be analyzed when you're back online.");
+      } else {
+        setErrorMessage(msg || "Analysis failed.");
+      }
+    } finally { clearTimeout(hardTimeout); setIsLoading(false); if (retryRef.current) { retryRef.current = false; setTimeout(() => setAutoRun(true), 0); } }
   };
 
   const commitCropBox = async (index: number, newBox: CropBox) => {
@@ -154,6 +222,7 @@ export default function OutfitAnalysisPage() {
   if (isLoading) {
     return (
       <main className="relative flex flex-col h-screen max-w-md mx-auto w-full bg-[#000000] text-[#FFFFFF] items-center justify-center p-6">
+        <ScanStatus slow={slow} stuck={stuck} onRetry={retryAnalysis} onCancel={cancelAnalysis} />
         {previewUrl && <Image src={previewUrl} alt="Blur" fill className="object-cover opacity-20 blur-xl" unoptimized />}
         <div className="relative z-10 flex flex-col gap-6 w-full max-w-[280px]">
           <h2 className="font-serif text-[24px] tracking-tight text-center mb-4 text-[#FFFFFF]">Analyzing...</h2>
