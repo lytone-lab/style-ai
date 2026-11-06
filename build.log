@@ -6,13 +6,8 @@
    - Environments: .env.local
 
    Creating an optimized production build ...
- ✓ Compiled successfully in 21.5s
+ ✓ Compiled successfully in 16.9s
    Linting and checking validity of types ...
-
-./src/app/scan/page.tsx
-90:6  Warning: React Hook useEffect has a missing dependency: 'analyzeOutfit'. Either include it or remove the dependency array.  react-hooks/exhaustive-deps
-
-info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules
    Collecting page data ...
    Generating static pages (0/22) ...
    Generating static pages (5/22) 
@@ -41,7 +36,7 @@ Route (app)                                 Size  First Load JS
 ├ ○ /privacy                               817 B         107 kB
 ├ ○ /profile                             3.96 kB         180 kB
 ├ ○ /robots.txt                            138 B         103 kB
-├ ○ /scan                                9.78 kB         191 kB
+├ ○ /scan                                9.79 kB         191 kB
 └ ○ /terms                                 690 B         107 kB
 + First Load JS shared by all             103 kB
   ├ chunks/255-b1e2483a7e02feee.js       46.6 kB

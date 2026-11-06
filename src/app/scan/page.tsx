@@ -82,12 +82,7 @@ export default function OutfitAnalysisPage() {
     return () => window.removeEventListener("online", onOnline);
   }, [queued]);
 
-  // Runs analysis for resumed scans and for Retry
-  useEffect(() => {
-    if (!autoRun || !file) return;
-    setAutoRun(false);
-    analyzeOutfit();
-  }, [autoRun, file, analyzeOutfit]);
+
 
   useEffect(() => {
     if (!file) { setPreviewUrl(null); return; }
@@ -187,6 +182,13 @@ export default function OutfitAnalysisPage() {
       }
     } finally { clearTimeout(hardTimeout); setIsLoading(false); if (retryRef.current) { retryRef.current = false; setTimeout(() => setAutoRun(true), 0); } }
   }, [file, isLoading]);
+
+  // Runs analysis for resumed scans and for Retry
+  useEffect(() => {
+    if (!autoRun || !file) return;
+    setAutoRun(false);
+    analyzeOutfit();
+  }, [autoRun, file, analyzeOutfit]);
 
   const commitCropBox = async (index: number, newBox: CropBox) => {
     if (!file) return;
