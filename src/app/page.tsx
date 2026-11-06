@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { WaitlistForm } from "@/components/waitlist-form";
+
 
 export default function LandingPage() {
   return (

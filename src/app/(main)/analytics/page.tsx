@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, LabelList, ResponsiveContainer, XAxis } from "recharts";
 import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/errors";
 import { ensureHydrated } from "@/lib/items";
 import { useClosetItems, useStore } from "@/lib/store";
 import EmptyState from "@/components/EmptyState";
@@ -71,8 +72,8 @@ export default function AnalyticsPage() {
         if (cancelled) return;
         if (err) throw new Error(err.message);
         setLogs((data ?? []) as { worn_on: string; item_id: string; outfit_id: string | null }[]);
-      } catch (e: any) {
-        if (!cancelled) setError(e?.message || "Couldn't load analytics.");
+      } catch (e: unknown) {
+        if (!cancelled) setError(getErrorMessage(e, "Couldn't load analytics."));
       }
     })();
     return () => { cancelled = true; };
@@ -217,7 +218,7 @@ export default function AnalyticsPage() {
                 <BarChart data={m.weekly} margin={{ top: 16, right: 4, left: 4, bottom: 0 }}>
                   <XAxis dataKey="label" tick={{ fontSize: 9, fill: MUTED }} tickLine={false} axisLine={false} interval={0} />
                   <Bar dataKey="wears" fill={INK} radius={[4, 4, 0, 0]} isAnimationActive={false}>
-                    <LabelList dataKey="wears" position="top" fontSize={10} fill={INK} formatter={(v: any) => (v > 0 ? v : "")} />
+                    <LabelList dataKey="wears" position="top" fontSize={10} fill={INK} formatter={(v) => (Number(v) > 0 ? String(v) : "")} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>

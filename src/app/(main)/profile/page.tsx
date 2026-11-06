@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ensureHydrated } from "@/lib/items";
 import { clearPending } from "@/lib/outbox";
+import { getErrorMessage } from "@/lib/errors";
 import { useStore } from "@/lib/store";
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -61,8 +62,8 @@ export default function ProfilePage() {
       useStore.getState().resetScan();
       router.push("/login");
       router.refresh();
-    } catch (e: any) {
-      setError(e?.message || "Couldn't sign out. Check your connection and try again.");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "Couldn't sign out. Check your connection and try again."));
       setBusy(false);
     }
   };

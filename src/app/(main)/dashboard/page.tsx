@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/errors";
 import { ensureHydrated } from "@/lib/items";
 import { hasPending } from "@/lib/outbox";
 import { newId, useStore, type Item } from "@/lib/store";
@@ -14,6 +15,22 @@ const DISMISS_KEY = "style-ai:dismissed-gaps";
 const GAP_KEY = "style-ai:gap";
 
 type Gap = { item: string; reason: string };
+
+type ScanRow = {
+  id: string;
+  image_url: string | null;
+  harmony_score: number | null;
+  detected_items: unknown[] | null;
+  vibe: string | null;
+  style_archetype: string | null;
+  created_at: string;
+};
+
+type DashboardScan = Omit<ScanRow, "image_url"> & { image_url: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 function resolveImageUrl(raw: string | null | undefined, supabase: ReturnType<typeof createClient>): string {
   if (!raw) return "";
@@ -42,7 +59,7 @@ function addDismissed(name: string) {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [scans, setScans] = useState<any[]>([]);
+  const [scans, setScans] = useState<DashboardScan[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [online, setOnline] = useState(true);
@@ -63,7 +80,11 @@ export default function DashboardPage() {
         .order("created_at", { ascending: false })
         .limit(10);
 
-      setScans((data || []).map((scan) => ({ ...scan, image_url: resolveImageUrl(scan.image_url, supabase) })));
+      const scanRows = (data ?? []) as unknown as ScanRow[];
+      setScans(scanRows.map((scan) => ({
+        ...scan,
+        image_url: resolveImageUrl(scan.image_url, supabase),
+      })));
       setIsLoading(false);
     };
     fetchScans();
@@ -162,8 +183,8 @@ export default function DashboardPage() {
       useStore.getState().addItems([item]);
       addDismissed(gap.item);
       setGapState("saved");
-    } catch (e: any) {
-      setGapError(e?.message || "Couldn't save to your wishlist.");
+    } catch (e: unknown) {
+      setGapError(getErrorMessage(e, "Couldn't save to your wishlist."));
       setGapState("idle");
     }
   };
@@ -292,7 +313,7 @@ export default function DashboardPage() {
                   <h3 className="font-serif text-[22px] mb-3">{scan.style_archetype}</h3>
                   <div className="flex flex-wrap gap-2">
                     {scan.detected_items?.slice(0, 3).map((item: any, i: number) => {
-                      const itemName = typeof item === "string" ? item : item?.name || "Unknown";
+                      const itemName = typeof item === "string" ? item : isRecord(item) && typeof item.name === "string" ? item.name : "Unknown";
                       return (
                         <span key={i} className="text-[11px] bg-canvas text-ink px-3 py-1 rounded-full border border-line">
                           {itemName}

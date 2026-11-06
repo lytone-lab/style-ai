@@ -1,12 +1,30 @@
 import { createClient } from '@/lib/supabase/client'
-import { useStore, type Item } from '@/lib/store'
+import { useStore, type AiSnapshot, type Item, type ItemAttrs, type ItemSource, type ItemStatus } from '@/lib/store'
 
 type Client = ReturnType<typeof createClient>
+
+export type ItemRow = {
+  id: string
+  client_id: string
+  name: string
+  category: string | null
+  price_cents: number | null
+  currency: string | null
+  status: ItemStatus
+  source: ItemSource
+  image_path: string | null
+  cutout_path: string | null
+  attrs: ItemAttrs | null
+  ai_snapshot: AiSnapshot | null
+  version: number | null
+  created_at: string
+  wear_logs?: { count: number | null }[] | null
+}
 
 // A row stuck on "processing" this long means the tab was closed mid-save.
 const STALE_MS = 10 * 60 * 1000
 
-export function rowToItem(row: any, supabase: Client): Item {
+export function rowToItem(row: ItemRow, supabase: Client): Item {
   const url = (p: string | null | undefined) =>
     p ? supabase.storage.from('outfits').getPublicUrl(p).data.publicUrl : null
 
@@ -48,7 +66,8 @@ export function ensureHydrated(): Promise<void> {
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
     if (error) throw new Error(error.message)
-    useStore.getState().setItems((data ?? []).map((row: any) => rowToItem(row, supabase)))
+    const rows = (data ?? []) as unknown as ItemRow[]
+    useStore.getState().setItems(rows.map((row) => rowToItem(row, supabase)))
   })().finally(() => { inflight = null })
   return inflight
 }

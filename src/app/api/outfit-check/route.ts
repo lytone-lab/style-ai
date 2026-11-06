@@ -173,15 +173,36 @@ export async function POST(request: Request) {
       console.error("Groq Failure:", await providerResponse.text());
       throw new Error("Groq API failed");
     }
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: "Outfit analysis is temporarily unavailable." }, { status: 502 });
   }
 
   let providerPayload: unknown;
   try { providerPayload = await providerResponse.json(); } catch { return NextResponse.json({ error: "Groq returned an invalid response." }, { status: 502 }); }
 
-  const responseText = (providerPayload as any)?.choices?.[0]?.message?.content;
-  if (!responseText) return NextResponse.json({ error: "Groq returned no outfit feedback." }, { status: 502 });
+  const providerObject =
+    typeof providerPayload === "object" && providerPayload !== null
+      ? providerPayload as Record<string, unknown>
+      : {};
+
+  const choices = Array.isArray(providerObject.choices)
+    ? providerObject.choices
+    : [];
+
+  const firstChoice = choices[0];
+  const firstChoiceObject =
+    typeof firstChoice === "object" && firstChoice !== null
+      ? firstChoice as Record<string, unknown>
+      : {};
+
+  const message = firstChoiceObject.message;
+  const messageObject =
+    typeof message === "object" && message !== null
+      ? message as Record<string, unknown>
+      : {};
+
+  const responseText = messageObject.content;
+  if (typeof responseText !== "string" || !responseText.trim()) return NextResponse.json({ error: "Groq returned no outfit feedback." }, { status: 502 });
 
   let result: unknown;
   try { result = JSON.parse(String(responseText).replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```json/gi, "").replace(/```/g, "").trim()); } 

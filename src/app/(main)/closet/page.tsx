@@ -4,7 +4,8 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { rowToItem } from "@/lib/items";
+import { rowToItem, type ItemRow } from "@/lib/items";
+import { getErrorMessage } from "@/lib/errors";
 import { useClosetItems, useStore, type Item } from "@/lib/store";
 import EmptyState from "@/components/EmptyState";
 import ItemSheet from "@/components/ItemSheet";
@@ -136,9 +137,10 @@ export default function ClosetPage() {
         if (cancelled) return;
         if (error) { setLoadError(error.message); return; }
         setLoadError(null);
-        setItems((data ?? []).map((row: any) => rowToItem(row, supabase)));
-      } catch (e: any) {
-        if (!cancelled) setLoadError(e?.message || "Network error");
+        const rows = (data ?? []) as unknown as ItemRow[];
+        setItems(rows.map((row) => rowToItem(row, supabase)));
+      } catch (e: unknown) {
+        if (!cancelled) setLoadError(getErrorMessage(e, "Network error"));
       }
     })();
     return () => { cancelled = true; };

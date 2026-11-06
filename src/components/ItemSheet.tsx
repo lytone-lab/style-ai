@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useRef, useState } from "react";
 import { Drawer } from "vaul";
 import { createClient } from "@/lib/supabase/client";
+import { getErrorMessage } from "@/lib/errors";
 import { useItem, useStore } from "@/lib/store";
 
 const MAX_PRICE_CENTS = 99999999;
@@ -72,10 +73,10 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
         const v = await persist(id, { name: next, attrs }, before.version);
         updateItem(id, { version: v });
         setError(null);
-      } catch (e: any) {
+      } catch (e: unknown) {
         updateItem(id, { name: before.name, attrs: before.attrs });
         setNameDraft(before.name);
-        setError(e?.message || "Couldn't save the name.");
+        setError(getErrorMessage(e, "Couldn't save the name."));
       }
     });
   };
@@ -102,10 +103,10 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
         const v = await persist(id, { price_cents: parsed.cents, attrs }, before.version);
         updateItem(id, { version: v });
         setError(null);
-      } catch (e: any) {
+      } catch (e: unknown) {
         updateItem(id, { priceCents: before.priceCents, attrs: before.attrs });
         setPriceDraft(before.priceCents === null ? "" : (before.priceCents / 100).toFixed(2));
-        setError(e?.message || "Couldn't save the price.");
+        setError(getErrorMessage(e, "Couldn't save the price."));
       }
     });
   };
@@ -122,10 +123,10 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
         const v = await persist(id, { name: after.name, category: after.category, attrs: after.attrs }, before.version);
         updateItem(id, { version: v });
         setError(null);
-      } catch (e: any) {
+      } catch (e: unknown) {
         updateItem(id, { name: before.name, category: before.category, attrs: before.attrs });
         setNameDraft(before.name);
-        setError(e?.message || "Couldn't revert.");
+        setError(getErrorMessage(e, "Couldn't revert."));
       }
     });
   };
@@ -161,9 +162,9 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
         const { error: wearErr } = await supabase.from("wear_logs").insert({ item_id: id });
         if (wearErr) throw wearErr;
         setError(null);
-      } catch (e: any) {
+      } catch (e: unknown) {
         updateItem(id, { wears: before.wears });
-        setError(e?.message || "Couldn't log the wear.");
+        setError(getErrorMessage(e, "Couldn't log the wear."));
       }
     });
   };
@@ -177,9 +178,9 @@ export default function ItemSheet({ id, onClose }: { id: string; onClose: () => 
         const v = await persist(id, { status: "ready", acquired_on: new Date().toISOString().slice(0, 10) }, before.version);
         updateItem(id, { version: v });
         setError(null);
-      } catch (e: any) {
+      } catch (e: unknown) {
         updateItem(id, { status: before.status });
-        setError(e?.message || "Couldn't update the item.");
+        setError(getErrorMessage(e, "Couldn't update the item."));
       }
     });
   };

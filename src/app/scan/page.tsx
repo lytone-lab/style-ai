@@ -4,16 +4,17 @@ import Link from "next/link";
 import Image from "next/image";
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+
 import { saveOutfit } from "@/lib/saveOutfit";
 import { downscaleToJpeg } from "@/lib/image";
 import { putPending, takePending, clearPending } from "@/lib/outbox";
+import { getErrorMessage, isAbortError } from "@/lib/errors";
 import ScanStatus from "@/components/ScanStatus";
 
 type CropBox = { x: number; y: number; w: number; h: number };
 type DetectedItem = { name: string; cropBox: CropBox | null; previewUrl?: string };
 type OutfitCheckResult = {
-  detected_items: any[]; 
+  detected_items: string[]; 
   dominant_colors: string[];
   harmony_score: number;
   occasion_fit: string;
@@ -157,24 +158,32 @@ export default function OutfitAnalysisPage() {
     
     try {
       const response = await fetch("/api/outfit-check", { method: "POST", body: formData, signal: controller.signal });
-      const payload = await response.json();
+      const payload = (await response.json()) as OutfitCheckResult & { error?: string };
       
       { const wait = 4000 - (Date.now() - startedAt); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); } 
 
       if (!response.ok) throw new Error(payload.error || "Analysis failed.");
+
+      if (
+        !Array.isArray(payload.detected_items) ||
+        !payload.detected_items.every((item: unknown) => typeof item === "string")
+      ) {
+        throw new Error("The outfit analysis returned an invalid item list.");
+      }
       
-      const parsedItems: DetectedItem[] = payload.detected_items.map((item: any) => {
-        const name = typeof item === "string" ? item : item?.name || "Unknown Item";
-        return { name, cropBox: null, previewUrl: undefined };
-      });
+      const parsedItems: DetectedItem[] = payload.detected_items.map((item) => ({
+        name: item || "Unknown Item",
+        cropBox: null,
+        previewUrl: undefined,
+      }));
 
       setResult(payload);
       setEditedItems(parsedItems); void clearPending();
       
-    } catch (error: any) {
-      const msg = String(error?.message || "");
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error, "");
       const looksOffline = (typeof navigator !== "undefined" && !navigator.onLine) || /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
-      if (error?.name === "AbortError") {
+      if (isAbortError(error)) {
         if (!cancelledRef.current) setErrorMessage("That took too long. Please try again.");
       } else if (looksOffline) {
         if (file) void putPending(file);
@@ -459,7 +468,7 @@ function CropBoxEditor({ imageUrl, box, onChange, onComplete }: { imageUrl: stri
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      <img src={imageUrl} alt="Crop base" className="w-full h-full object-contain pointer-events-none" />
+      <Image src={imageUrl} alt="Crop base" fill unoptimized sizes="100vw" className="h-full w-full object-contain pointer-events-none" />
       
       {box.w > 0 && (
         <div 
