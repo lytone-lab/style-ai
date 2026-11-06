@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { saveOutfit } from "@/lib/saveOutfit";
@@ -87,7 +87,7 @@ export default function OutfitAnalysisPage() {
     if (!autoRun || !file) return;
     setAutoRun(false);
     analyzeOutfit();
-  }, [autoRun, file]);
+  }, [autoRun, file, analyzeOutfit]);
 
   useEffect(() => {
     if (!file) { setPreviewUrl(null); return; }
@@ -136,7 +136,7 @@ export default function OutfitAnalysisPage() {
     });
   };
 
-  const analyzeOutfit = async () => {
+  const analyzeOutfit = useCallback(async () => {
     if (!file || isLoading) return;
     setIsLoading(true); setErrorMessage(null); setResult(null);
     const startedAt = Date.now();
@@ -186,7 +186,7 @@ export default function OutfitAnalysisPage() {
         setErrorMessage(msg || "Analysis failed.");
       }
     } finally { clearTimeout(hardTimeout); setIsLoading(false); if (retryRef.current) { retryRef.current = false; setTimeout(() => setAutoRun(true), 0); } }
-  };
+  }, [file, isLoading]);
 
   const commitCropBox = async (index: number, newBox: CropBox) => {
     if (!file) return;
