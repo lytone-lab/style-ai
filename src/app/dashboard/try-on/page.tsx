@@ -190,7 +190,7 @@ export default function VirtualStudioPage() {
             disabled={!isReady}
             className="w-full flex items-center justify-center bg-accent text-white h-14 rounded-card active:scale-[0.98] transition-transform font-semibold text-sm disabled:opacity-50"
           >
-            {phase === "generating" ? "Checking..." : !previewUrl ? "Upload portrait" : !garment ? "Choose a garment" : "Check preview status"}
+            {!previewUrl ? "Upload portrait" : !garment ? "Choose a garment" : "Check preview status"}
           </button>
         )}
       </div>
