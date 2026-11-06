@@ -286,8 +286,8 @@ export default function DashboardPage() {
           </div>
         ) : scans.length === 0 ? (
           <EmptyState
-            title="Your runway is empty"
-            body="Scan your first outfit to get AI styling."
+            title="No outfit scans yet"
+            body="Scan an outfit photo to get styling feedback and save its pieces to your closet."
             actionHref="/scan"
             actionLabel="Scan an outfit"
           />

@@ -25,7 +25,7 @@ type OutfitCheckResult = {
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const LOADING_STEPS = ["Isolating garments", "Detecting fabrics", "Mapping colors", "Calculating harmony"];
+
 
 export default function OutfitAnalysisPage() {
   const router = useRouter();
@@ -39,7 +39,7 @@ export default function OutfitAnalysisPage() {
   
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [loadingStep, setLoadingStep] = useState(0);
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [slow, setSlow] = useState(false);
@@ -96,14 +96,7 @@ export default function OutfitAnalysisPage() {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (isLoading) {
-      setLoadingStep(0);
-      interval = setInterval(() => { setLoadingStep((prev) => (prev < LOADING_STEPS.length - 1 ? prev + 1 : prev)); }, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [isLoading]);
+
 
   const selectFile = (selectedFile: File | undefined) => {
     if (!selectedFile) return;
@@ -230,34 +223,25 @@ export default function OutfitAnalysisPage() {
 
   if (isLoading) {
     return (
-      <main className="relative flex flex-col h-screen max-w-md mx-auto w-full bg-[#000000] text-[#FFFFFF] items-center justify-center p-6">
+      <main className="relative mx-auto flex min-h-[100dvh] w-full max-w-md items-center justify-center bg-canvas p-6 text-ink">
         <ScanStatus slow={slow} stuck={stuck} onRetry={retryAnalysis} onCancel={cancelAnalysis} />
-        {previewUrl && <Image src={previewUrl} alt="Blur" fill className="object-cover opacity-20 blur-xl" unoptimized />}
-        <div className="relative z-10 flex flex-col gap-6 w-full max-w-[280px]">
-          <h2 className="font-serif text-[24px] tracking-tight text-center mb-4 text-[#FFFFFF]">Analyzing...</h2>
-          {LOADING_STEPS.map((step, index) => {
-            const isCompleted = index < loadingStep;
-            const isActive = index === loadingStep;
-            return (
-              <div key={index} className={`flex items-center gap-4 transition-all duration-300 ${isCompleted ? "opacity-50" : isActive ? "opacity-100 scale-105" : "opacity-20"}`}>
-                <div className={`h-8 w-8 rounded-full flex items-center justify-center border-2 shrink-0 ${isCompleted ? "bg-canvas border-canvas" : isActive ? "border-[#FFFFFF]" : "border-[#333333]"}`}>
-                  {isCompleted && <span className="text-[#000000] text-[16px] font-black">✓</span>}
-                  {isActive && <span className="h-3 w-3 bg-[#FFFFFF] rounded-full animate-pulse" />}
-                </div>
-                <span className={`text-[14px] font-bold uppercase tracking-widest ${isCompleted ? "text-[#888888] line-through" : "text-[#FFFFFF]"}`}>{step}</span>
-              </div>
-            );
-          })}
+        {previewUrl && <Image src={previewUrl} alt="" fill className="object-cover opacity-10 blur-xl" unoptimized />}
+        <div className="relative z-10 flex w-full max-w-xs flex-col items-center gap-5 text-center">
+          <span aria-hidden="true" className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" />
+          <h2 className="font-serif text-[28px] tracking-tight">Reviewing your outfit</h2>
+          <p className="text-sm leading-relaxed text-muted">
+            Identifying garments and evaluating colour harmony. Keep this screen open while the analysis runs.
+          </p>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="flex flex-col h-[100dvh] max-w-md mx-auto w-full overflow-hidden bg-[#000000] text-[#FFFFFF]">
-      <header className="flex items-center justify-between px-6 py-6 shrink-0 border-b border-[#222222] z-10 bg-[#000000]">
-        <Link href="/dashboard" className="text-[11px] font-bold uppercase tracking-widest text-[#888888]">← Back</Link>
-        <span className="text-[14px] font-black uppercase tracking-tighter">Outfit Check</span>
+    <main className="flex flex-col h-[100dvh] max-w-md mx-auto w-full overflow-hidden bg-canvas text-ink">
+      <header className="flex items-center justify-between px-6 py-5 shrink-0 border-b border-line z-10 bg-canvas">
+        <Link href="/dashboard" className="text-sm font-medium text-muted">← Back</Link>
+        <span className="font-serif text-base">Outfit check</span>
         <div className="w-10"></div>
       </header>
 
@@ -265,50 +249,50 @@ export default function OutfitAnalysisPage() {
         {!result ? (
           <div className="flex flex-col h-full">
             <h1 className="font-serif text-[36px] leading-[1.05] mb-3">Scan your <br />fit.</h1>
-            <p className="text-[14px] text-[#888888] mb-8 leading-relaxed">Drop a photo below. Our AI extracts the garments and removes you from the image.</p>
-            <div className={`relative flex-1 w-full overflow-hidden rounded-xl bg-[#111111] border-2 transition-all ${isDragging ? "border-[#FFFFFF]" : "border-[#222222] border-dashed"} flex flex-col items-center justify-center`} onDragOver={handleDragOver} onDragEnter={handleDragOver} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragging(false); }} onDrop={handleDrop}>
-              {previewUrl ? <Image className="object-cover w-full h-full absolute inset-0" src={previewUrl} alt="Preview" width={720} height={900} unoptimized /> : <div className="flex flex-col items-center gap-3 text-center p-6"><span className="text-4xl text-[#FFFFFF] mb-2">+</span><span className="text-[14px] font-bold uppercase tracking-widest text-[#FFFFFF]">Tap to Upload</span></div>}
+            <p className="text-sm text-muted mb-8 leading-relaxed">Upload an outfit photo. Style AI identifies visible garments and returns a harmony score, style direction and three practical refinements.</p>
+            <div className={`relative flex-1 w-full overflow-hidden rounded-card bg-card border transition-all ${isDragging ? "border-accent" : "border-line border-dashed"} flex flex-col items-center justify-center`} onDragOver={handleDragOver} onDragEnter={handleDragOver} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragging(false); }} onDrop={handleDrop}>
+              {previewUrl ? <Image className="object-cover w-full h-full absolute inset-0" src={previewUrl} alt="Preview" width={720} height={900} unoptimized /> : <div className="flex flex-col items-center gap-3 text-center p-6"><span className="text-4xl text-accent mb-2">+</span><span className="text-sm font-semibold text-ink">Choose a photo</span></div>}
               <input className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-50" type="file" accept="image/*" onChange={handleFileInput} />
             </div>
-            {errorMessage && <p className="mt-4 text-[13px] text-red-500 font-bold text-center bg-red-500/10 p-3 rounded-xl border border-red-500/20">{errorMessage}</p>}
+            {errorMessage && <p className="mt-4 text-sm text-red-700 text-center bg-red-50 p-3 rounded-card border border-red-200">{errorMessage}</p>}
           </div>
         ) : (
           <div className="flex flex-col gap-5 animate-slide-up w-full">
             <h1 className="font-serif text-[36px] leading-[1.05]">Analysis <br />complete.</h1>
             
-            <div className="bg-[#111111] border border-[#222222] rounded-lg p-6 flex flex-col shrink-0 w-full overflow-hidden">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-canvas mb-2">{result.vibe}</p>
+            <div className="bg-card border border-line rounded-card p-5 flex flex-col shrink-0 w-full overflow-hidden">
+              <p className="text-xs font-medium text-accent mb-2">{result.vibe}</p>
               <h2 className="font-serif text-[24px] mb-3 leading-tight truncate">{result.style_archetype}</h2>
-              <p className="text-[13px] text-[#888888] leading-relaxed line-clamp-3">{result.occasion_fit}</p>
+              <p className="text-sm text-muted leading-relaxed">{result.occasion_fit}</p>
             </div>
 
-            <div className="bg-[#111111] border border-[#222222] rounded-lg p-6 flex items-center justify-between gap-4 shrink-0 w-full overflow-hidden">
+            <div className="bg-card border border-line rounded-card p-5 flex items-center justify-between gap-4 shrink-0 w-full overflow-hidden">
               <div className="flex-1 min-w-0">
-                <p className="text-[12px] font-bold uppercase tracking-widest text-[#FFFFFF]">Harmony Score</p>
-                <p className="text-[11px] text-[#888888] mt-1 truncate">Aesthetic balance</p>
+                <p className="text-sm font-semibold text-ink">Harmony score</p>
+                <p className="text-xs text-muted mt-1">How well the pieces work together</p>
               </div>
               <div className="shrink-0 flex items-baseline gap-1">
-                <span className="text-[36px] font-black leading-none">{result.harmony_score}</span>
+                <span className="text-[36px] font-semibold leading-none text-accent">{result.harmony_score}</span>
                 <span className="text-[14px] text-[#555] font-bold">/100</span>
               </div>
             </div>
 
             <div className="shrink-0 w-full mt-2">
               <div className="mb-3 px-1 flex justify-between items-center">
-                <p className="text-[11px] font-bold uppercase tracking-widest text-[#888888]">Detected Items</p>
+                <p className="text-sm font-semibold text-ink">Pieces identified</p>
               </div>
               
               <div className="flex overflow-x-auto gap-4 pb-4 snap-x snap-mandatory scrollbar-hide w-full overscroll-x-contain">
                 {editedItems.map((item, i) => (
                   <div key={i} className="flex flex-col shrink-0 w-[130px] snap-center">
-                    <div className="relative w-full aspect-square bg-[#0B0B0B] border border-[#222] rounded-lg overflow-hidden mb-2 flex items-center justify-center">
+                    <div className="relative w-full aspect-square bg-card border border-line rounded-card overflow-hidden mb-2 flex items-center justify-center">
                        {item.previewUrl ? (
                          <Image src={item.previewUrl} alt={item.name} fill className="object-cover opacity-90" unoptimized />
                        ) : (
-                         <span className="text-[10px] font-bold text-[#555] uppercase text-center px-2">Needs Crop</span>
+                         <span className="text-xs text-muted text-center px-2">Needs crop</span>
                        )}
                     </div>
-                    <p className="text-[12px] font-bold text-white line-clamp-2 leading-tight">{item.name}</p>
+                    <p className="text-sm font-medium text-ink line-clamp-2 leading-tight">{item.name}</p>
                   </div>
                 ))}
               </div>
@@ -316,10 +300,10 @@ export default function OutfitAnalysisPage() {
               <div className="flex justify-end mt-1 px-1">
                 <button 
                   onClick={() => { setIsEditingItems(true); setActiveEditIndex(0); }} 
-                  className="flex items-center justify-center bg-[#111] border border-[#333] rounded-md p-2.5 active:scale-95 transition-transform"
+                  className="flex items-center justify-center bg-card border border-line rounded-card p-2.5 active:scale-95 transition-transform"
                   aria-label="Edit crops"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F5F2EC" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#121212" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
                   </svg>
                 </button>
@@ -327,11 +311,11 @@ export default function OutfitAnalysisPage() {
             </div>
 
             <div className="flex flex-col gap-3 shrink-0 mt-2 w-full">
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#888888] px-1">Three Fixes</p>
+              <p className="text-sm font-semibold text-ink px-1">Ways to refine</p>
               {result.three_fixes.map((fix, i) => (
-                <div key={i} className="bg-[#111111] border border-[#222222] rounded-lg p-5 flex gap-4 w-full overflow-hidden">
-                  <span className="text-[14px] font-black text-canvas mt-0.5 shrink-0">0{i+1}</span>
-                  <p className="text-[13px] text-[#CCCCCC] leading-relaxed min-w-0">{fix}</p>
+                <div key={i} className="bg-card border border-line rounded-card p-5 flex gap-4 w-full overflow-hidden">
+                  <span className="text-sm font-semibold text-accent mt-0.5 shrink-0">0{i+1}</span>
+                  <p className="text-sm text-ink leading-relaxed min-w-0">{fix}</p>
                 </div>
               ))}
             </div>
@@ -339,12 +323,12 @@ export default function OutfitAnalysisPage() {
         )}
       </div>
 
-      <div className="w-full px-6 pb-8 pt-4 shrink-0 bg-black z-20 border-t border-[#111]">
+      <div className="w-full px-6 pb-8 pt-4 shrink-0 bg-canvas z-20 border-t border-line">
         {!result ? (
-          <button onClick={analyzeOutfit} disabled={!file} className="w-full flex items-center justify-center bg-[#FFFFFF] text-[#000000] h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] disabled:opacity-50">Analyze Outfit</button>
+          <button onClick={analyzeOutfit} disabled={!file} className="w-full flex items-center justify-center bg-accent text-white h-14 rounded-card active:scale-[0.98] transition-transform font-semibold text-sm disabled:opacity-50">Analyze outfit</button>
         ) : (
-          <button onClick={saveToCloset} className="w-full flex items-center justify-center bg-canvas text-ink h-[64px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px]">
-            Save to Closet
+          <button onClick={saveToCloset} className="w-full flex items-center justify-center bg-accent text-white h-14 rounded-card active:scale-[0.98] transition-transform font-semibold text-sm">
+            Save pieces to closet
           </button>
         )}
       </div>

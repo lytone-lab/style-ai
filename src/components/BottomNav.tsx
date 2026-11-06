@@ -75,7 +75,7 @@ function TabLink({ tab, active }: { tab: Tab; active: boolean }) {
       }`}
     >
       {tab.icon}
-      <span className="text-[10px] font-black uppercase tracking-wider">{tab.label}</span>
+      <span className="text-[10px] font-medium tracking-normal">{tab.label}</span>
     </Link>
   )
 }
