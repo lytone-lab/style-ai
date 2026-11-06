@@ -1,12 +1,12 @@
-﻿"use client";
+"use client";
 import Link from "next/link";
 
 export default function PrivacyPage() {
   return (
-    <main className="flex flex-col h-[100dvh] bg-black text-white overflow-y-auto px-6 py-12">
-      <Link href="/" className="text-[11px] font-bold uppercase tracking-widest text-[#888] mb-8">← Back</Link>
+    <main className="flex flex-col h-[100dvh] bg-canvas text-ink overflow-y-auto px-6 py-12">
+      <Link href="/" className="text-[11px] font-bold uppercase tracking-widest text-muted mb-8">← Back</Link>
       <h1 className="font-serif text-[36px] mb-6">Privacy Policy</h1>
-      <div className="text-[14px] text-[#CCC] space-y-4 leading-relaxed">
+      <div className="text-[14px] text-ink space-y-4 leading-relaxed">
         <p><strong>Last Updated: {new Date().toLocaleDateString()}</strong></p>
         <p>Style AI is built privacy-first. We believe your face and body are your own.</p>
         <p><strong>1. On-Device Processing:</strong> When you scan an outfit, your face and body images are processed locally on your phone. We do not upload your face to our servers.</p>

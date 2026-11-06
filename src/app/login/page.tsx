@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -42,14 +42,14 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="flex flex-col h-screen bg-[#000000] text-[#FFFFFF] overflow-hidden">
+    <main className="flex flex-col h-screen bg-canvas text-ink overflow-hidden">
       
       {/* Header */}
       <header className="flex justify-between items-center px-6 py-8 shrink-0">
-        <Link href="/" className="text-[11px] font-bold uppercase tracking-widest text-[#888888]">
+        <Link href="/" className="text-[11px] font-bold uppercase tracking-widest text-muted">
           ← Back
         </Link>
-        <span className="text-[11px] font-bold uppercase tracking-widest text-[#555555]">
+        <span className="text-[11px] font-bold uppercase tracking-widest text-muted">
           {isLogin ? "Welcome Back" : "Create Account"}
         </span>
       </header>
@@ -61,7 +61,7 @@ export default function LoginPage() {
           <h1 className="text-[52px] font-black leading-[1.0] tracking-tighter mb-3">
             {isLogin ? "Sign in." : "Join the beta."}
           </h1>
-          <p className="text-[14px] text-[#888888] leading-relaxed max-w-[260px] mx-auto">
+          <p className="text-[14px] text-muted leading-relaxed max-w-[260px] mx-auto">
             {isLogin
               ? "Access your digital wardrobe and daily style intelligence."
               : "Start building your cloud-synced closet today."}
@@ -70,36 +70,36 @@ export default function LoginPage() {
 
         <form onSubmit={handleAuth} className="flex flex-col gap-5 w-full">
           <div>
-            <label className="text-[10px] font-bold uppercase tracking-widest text-[#555555] mb-2 block ml-1">Email</label>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-muted mb-2 block ml-1">Email</label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
               required
-              className="w-full bg-[#111111] border border-[#222222] text-[#FFFFFF] text-[15px] px-5 py-4 rounded-2xl focus:outline-none focus:border-[#FFFFFF] transition-colors placeholder:text-[#444444]"
+              className="w-full bg-card border border-line text-ink text-[15px] px-5 py-4 rounded-2xl focus:outline-none focus:border-ink transition-colors placeholder:text-muted"
             />
           </div>
           
           <div>
-            <label className="text-[10px] font-bold uppercase tracking-widest text-[#555555] mb-2 block ml-1">Password</label>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-muted mb-2 block ml-1">Password</label>
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               required
-              className="w-full bg-[#111111] border border-[#222222] text-[#FFFFFF] text-[15px] px-5 py-4 rounded-2xl focus:outline-none focus:border-[#FFFFFF] transition-colors placeholder:text-[#444444]"
+              className="w-full bg-card border border-line text-ink text-[15px] px-5 py-4 rounded-2xl focus:outline-none focus:border-ink transition-colors placeholder:text-muted"
             />
           </div>
 
           {errorMessage && <p className="text-[12px] text-red-500 font-medium text-center" role="alert">{errorMessage}</p>}
-          {successMessage && <p className="text-[12px] text-[#00FF66] font-medium text-center" role="status">{successMessage}</p>}
+          {successMessage && <p className="text-[12px] text-accent font-medium text-center" role="status">{successMessage}</p>}
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full flex items-center justify-center bg-[#FFFFFF] text-[#000000] h-[68px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] disabled:opacity-50 mt-2"
+            className="w-full flex items-center justify-center bg-ink text-canvas h-[68px] rounded-full active:scale-[0.96] transition-transform font-black uppercase tracking-widest text-[15px] disabled:opacity-50 mt-2"
           >
             {loading ? "Processing..." : isLogin ? "Sign In" : "Create Account"}
           </button>
@@ -109,7 +109,7 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={() => { setIsLogin(!isLogin); setErrorMessage(null); setSuccessMessage(null); }}
-            className="text-[13px] font-medium text-[#888888] hover:text-[#FFFFFF] transition-colors"
+            className="text-[13px] font-medium text-muted hover:text-ink transition-colors"
           >
             {isLogin ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
           </button>
