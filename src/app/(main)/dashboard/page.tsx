@@ -312,7 +312,7 @@ export default function DashboardPage() {
                   <p className="text-[10px] font-bold uppercase tracking-widest text-accent mb-1">{scan.vibe}</p>
                   <h3 className="font-serif text-[22px] mb-3">{scan.style_archetype}</h3>
                   <div className="flex flex-wrap gap-2">
-                    {scan.detected_items?.slice(0, 3).map((item: any, i: number) => {
+                    {scan.detected_items?.slice(0, 3).map((item, i) => {
                       const itemName = typeof item === "string" ? item : isRecord(item) && typeof item.name === "string" ? item.name : "Unknown";
                       return (
                         <span key={i} className="text-[11px] bg-canvas text-ink px-3 py-1 rounded-full border border-line">
