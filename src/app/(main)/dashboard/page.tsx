@@ -257,6 +257,21 @@ export default function DashboardPage() {
       </header>
 
       <div className="flex-1 overflow-y-auto px-6 py-8 pb-10">
+      <Link
+        href="/outfits"
+        className="mb-7 flex items-center justify-between rounded-card border border-line bg-card p-5 active:scale-[0.99]"
+      >
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-widest text-accent">
+            Your wardrobe, styled
+          </p>
+          <h3 className="mt-1 font-serif text-[23px]">Build an outfit.</h3>
+          <p className="mt-1 text-[11px] text-muted">
+            Discover combinations using pieces you own.
+          </p>
+        </div>
+        <span className="text-xl text-accent" aria-hidden="true">&rarr;</span>
+      </Link>
         <div className="mb-8 flex items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-widest text-accent mb-2">Your Feed</p>

@@ -189,10 +189,7 @@ export default function ClosetPage() {
 
   useEffect(() => {
     let cancelled = false;
-    // CACHE FIX: If store is already hydrated, don't refetch from Supabase
-    if (useStore.getState().hydrated) {
-      return;
-    }
+    // Refresh server rows so newly saved wishlist items appear.
     (async () => {
       try {
         const supabase = createClient();
