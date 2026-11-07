@@ -315,7 +315,7 @@ export default function DashboardPage() {
 
                 {gapImageState === "failed" && (
                   <p className="mt-2 text-[11px] font-medium text-accent">
-                    The item is saved, but its preview couldn't be generated.
+                    The item is saved, but its preview couldn&apos;t be generated.
                   </p>
                 )}
               </div>
