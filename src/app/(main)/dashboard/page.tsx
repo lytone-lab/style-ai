@@ -66,6 +66,7 @@ export default function DashboardPage() {
   const [gap, setGap] = useState<Gap | null>(null);
   const [gapState, setGapState] = useState<"idle" | "saving" | "saved">("idle");
   const [gapError, setGapError] = useState<string | null>(null);
+  const [gapImageState, setGapImageState] = useState<"idle" | "generating" | "ready" | "failed">("idle");
 
   useEffect(() => {
     const fetchScans = async () => {
@@ -147,14 +148,21 @@ export default function DashboardPage() {
   }, [scans]);
 
   const saveToWishlist = async () => {
-    if (!gap || gapState === "saving") return;
+    if (!gap || gapState === "saving" || gapState === "saved") return;
+
     setGapState("saving");
     setGapError(null);
+    setGapImageState("idle");
+
     try {
       const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession(); const user = session?.user;
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+
       if (!user) throw new Error("Please log in again.");
+
       const name = gap.item.charAt(0).toUpperCase() + gap.item.slice(1);
+
       const item: Item = {
         id: newId(),
         clientId: newId(),
@@ -172,6 +180,7 @@ export default function DashboardPage() {
         wears: 0,
         createdAt: new Date().toISOString(),
       };
+
       const { error } = await supabase.from("items").insert({
         id: item.id,
         user_id: user.id,
@@ -182,16 +191,60 @@ export default function DashboardPage() {
         attrs: {},
         ai_snapshot: item.aiSnapshot,
       });
+
       if (error) throw new Error(error.message);
+
+      // Save the wishlist item immediately.
       useStore.getState().addItems([item]);
       addDismissed(gap.item);
       setGapState("saved");
+      setGapImageState("generating");
+
+      // Generate the image separately so the wishlist save is not blocked.
+      void (async () => {
+        try {
+          const response = await fetch("/api/wishlist-image", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ itemId: item.id }),
+          });
+
+          const payload = await response.json().catch(() => null) as {
+            imageUrl?: unknown;
+            error?: unknown;
+          } | null;
+
+          if (!response.ok) {
+            const message =
+              typeof payload?.error === "string"
+                ? payload.error
+                : "Image generation failed.";
+
+            throw new Error(message);
+          }
+
+          if (!payload || typeof payload.imageUrl !== "string" || !payload.imageUrl) {
+            throw new Error("The generated image was not returned.");
+          }
+
+          // Update Zustand immediately. Supabase already stores the image path.
+          useStore.getState().updateItem(item.id, {
+            imageUrl: payload.imageUrl,
+          });
+
+          setGapImageState("ready");
+        } catch (imageError) {
+          console.error("Wishlist image generation failed:", imageError);
+          setGapImageState("failed");
+        }
+      })();
+
     } catch (e: unknown) {
       setGapError(getErrorMessage(e, "Couldn't save to your wishlist."));
       setGapState("idle");
+      setGapImageState("idle");
     }
   };
-
   const dismissGap = () => {
     if (gap) addDismissed(gap.item);
     setGap(null);
@@ -240,10 +293,32 @@ export default function DashboardPage() {
             <h3 className="mt-1 font-serif text-[24px] leading-tight capitalize">{gap.item}</h3>
             {gap.reason && <p className="mt-2 text-[13px] text-muted">{gap.reason}</p>}
             {gapState === "saved" ? (
-              <p className="mt-4 text-[12px] font-bold">
-                Saved to your wishlist.{" "}
-                <Link href="/closet" className="underline underline-offset-4">View closet</Link>
-              </p>
+              <div className="mt-4 text-[12px] font-bold">
+                <p>
+                  Saved to your wishlist.{" "}
+                  <Link href="/closet" className="underline underline-offset-4">
+                    View closet
+                  </Link>
+                </p>
+
+                {gapImageState === "generating" && (
+                  <p className="mt-2 text-[11px] font-medium text-muted">
+                    Creating your item preview...
+                  </p>
+                )}
+
+                {gapImageState === "ready" && (
+                  <p className="mt-2 text-[11px] font-medium text-muted">
+                    Product image added to your wishlist.
+                  </p>
+                )}
+
+                {gapImageState === "failed" && (
+                  <p className="mt-2 text-[11px] font-medium text-accent">
+                    The item is saved, but its preview couldn't be generated.
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="mt-4 flex gap-3">
                 <button
