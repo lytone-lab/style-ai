@@ -26,6 +26,13 @@ type OutfitCheckResult = {
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
+const LOADING_STEPS = [
+  "Preparing your photo",
+  "Identifying visible garments",
+  "Reviewing colour harmony",
+  "Preparing your outfit feedback",
+];
+
 
 export default function OutfitAnalysisPage() {
   const router = useRouter();
@@ -39,6 +46,7 @@ export default function OutfitAnalysisPage() {
   
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState(0);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -60,6 +68,24 @@ export default function OutfitAnalysisPage() {
     const t1 = setTimeout(() => setSlow(true), 8000);
     const t2 = setTimeout(() => setStuck(true), 25000);
     return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [isLoading]);
+
+  // Sequential visual checklist while the analysis request runs.
+  useEffect(() => {
+    if (!isLoading) {
+      setLoadingStep(0);
+      return;
+    }
+
+    setLoadingStep(0);
+
+    const interval = window.setInterval(() => {
+      setLoadingStep((current) =>
+        Math.min(current + 1, LOADING_STEPS.length)
+      );
+    }, 900);
+
+    return () => window.clearInterval(interval);
   }, [isLoading]);
 
   // Resume a scan that was saved while offline
@@ -225,15 +251,79 @@ export default function OutfitAnalysisPage() {
 
   if (isLoading) {
     return (
-      <main className="relative mx-auto flex min-h-[100dvh] w-full max-w-md items-center justify-center bg-canvas p-6 text-ink">
+      <main className="relative isolate mx-auto flex min-h-[100dvh] w-full max-w-md items-center justify-center overflow-hidden bg-[#FAF8F5] p-6 text-[#1A1714]">
+        {previewUrl && (
+          <div
+            className="absolute inset-0 z-0 scale-110 bg-cover bg-center opacity-60 blur-2xl"
+            style={{ backgroundImage: `url(${previewUrl})` }}
+          />
+        )}
+
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 z-0 bg-[#FAF8F5]/60"
+        />
+
         <ScanStatus slow={slow} stuck={stuck} onRetry={retryAnalysis} onCancel={cancelAnalysis} />
-        {previewUrl && <Image src={previewUrl} alt="" fill className="object-cover opacity-10 blur-xl" unoptimized />}
-        <div className="relative z-10 flex w-full max-w-xs flex-col items-center gap-5 text-center">
-          <span aria-hidden="true" className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" />
-          <h2 className="font-serif text-[28px] tracking-tight">Reviewing your outfit</h2>
-          <p className="text-sm leading-relaxed text-muted">
-            Identifying garments and evaluating colour harmony. Keep this screen open while the analysis runs.
-          </p>
+
+        <div className="relative z-10 flex w-full max-w-[300px] flex-col gap-7">
+          <div className="text-center">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#6B1D2C]">
+              STYLE.AI / OUTFIT CHECK
+            </p>
+
+            <h2 className="mt-3 font-serif text-[30px] leading-tight text-[#1A1714]">
+              Looking closer.
+            </h2>
+
+            <p className="mt-2 text-[13px] leading-6 text-[#716A61]">
+              Your outfit photo stays softly in view while we review the details.
+            </p>
+          </div>
+
+          <ol aria-label="Outfit review steps" className="space-y-4">
+            {LOADING_STEPS.map((step, index) => {
+              const isCompleted = index < loadingStep;
+              const isActive = index === loadingStep;
+
+              return (
+                <li
+                  key={step}
+                  className={`flex items-center gap-3 transition-opacity duration-500 ${
+                    isCompleted || isActive ? "opacity-100" : "opacity-45"
+                  }`}
+                >
+                  <div
+                    className={`grid h-8 w-8 shrink-0 place-items-center rounded-full border text-sm font-semibold transition-colors duration-500 ${
+                      isCompleted
+                        ? "border-[#6B1D2C] bg-[#6B1D2C] text-[#FAF8F5]"
+                        : isActive
+                          ? "border-[#6B1D2C] bg-[#FAF8F5] text-[#6B1D2C]"
+                          : "border-[#D9D0C5] bg-[#FAF8F5]/80 text-[#9A9187]"
+                    }`}
+                  >
+                    {isCompleted ? (
+                      "✓"
+                    ) : isActive ? (
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-[#6B1D2C]" />
+                    ) : (
+                      index + 1
+                    )}
+                  </div>
+
+                  <span
+                    className={`text-[13px] transition-colors ${
+                      isCompleted || isActive
+                        ? "text-[#27211D]"
+                        : "text-[#92897F]"
+                    }`}
+                  >
+                    {step}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         </div>
       </main>
     );

@@ -40,7 +40,7 @@ export default function ProfilePage() {
     let cancelled = false;
     (async () => {
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession(); const user = session?.user;
       if (cancelled) return;
       if (!user) { router.push("/login"); return; }
       setEmail(user.email ?? null);

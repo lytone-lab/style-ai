@@ -69,8 +69,11 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const fetchScans = async () => {
+      // CACHE FIX: Only fetch scans if we don't have them locally
+      if (scans.length > 0) return;
+      
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession(); const user = session?.user;
       if (!user) { router.push("/login"); return; }
 
       const { data } = await supabase
@@ -149,7 +152,7 @@ export default function DashboardPage() {
     setGapError(null);
     try {
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession(); const user = session?.user;
       if (!user) throw new Error("Please log in again.");
       const name = gap.item.charAt(0).toUpperCase() + gap.item.slice(1);
       const item: Item = {

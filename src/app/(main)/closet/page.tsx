@@ -123,10 +123,14 @@ export default function ClosetPage() {
 
   useEffect(() => {
     let cancelled = false;
+    // CACHE FIX: If store is already hydrated, don't refetch from Supabase
+    if (useStore.getState().hydrated) {
+      return;
+    }
     (async () => {
       try {
         const supabase = createClient();
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { session } } = await supabase.auth.getSession(); const user = session?.user;
         if (cancelled) return;
         if (!user) { router.push("/login"); return; }
         const { data, error } = await supabase
