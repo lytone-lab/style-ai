@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { rowToItem, type ItemRow } from "@/lib/items";
@@ -55,6 +55,55 @@ function SafeImage({ src, alt }: { src: string; alt: string }) {
 
 function Tile({ item, hero = false, onOpen }: { item: Item; hero?: boolean; onOpen: (id: string) => void }) {
   const src = item.cutoutUrl || item.imageUrl || "";
+  const [imageState, setImageState] = useState<"idle" | "generating" | "failed">("idle");
+
+  const generateImage = async (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+
+    if (imageState === "generating") return;
+
+    setImageState("generating");
+
+    try {
+      const response = await fetch("/api/wishlist-image", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ itemId: item.id }),
+      });
+
+      const payload = await response.json().catch(() => null) as {
+        imageUrl?: unknown;
+        error?: unknown;
+      } | null;
+
+      if (!response.ok) {
+        throw new Error(
+          typeof payload?.error === "string"
+            ? payload.error
+            : "Image generation failed."
+        );
+      }
+
+      if (
+        !payload ||
+        typeof payload.imageUrl !== "string" ||
+        !payload.imageUrl
+      ) {
+        throw new Error("No image URL was returned.");
+      }
+
+      useStore.getState().updateItem(item.id, {
+        imageUrl: payload.imageUrl,
+      });
+
+      setImageState("idle");
+    } catch (error) {
+      console.error("Wishlist preview failed:", error);
+      setImageState("failed");
+    }
+  };
   const hasPrice = item.priceCents !== null && item.priceCents > 0;
   const cpw = hasPrice && item.wears > 0 ? Math.round((item.priceCents as number) / item.wears) : null;
   const wearsLabel =
@@ -107,6 +156,21 @@ function Tile({ item, hero = false, onOpen }: { item: Item; hero?: boolean; onOp
             <span className="text-[9px] font-bold uppercase text-muted">No price</span>
           )}
         </div>
+
+        {item.status === "wishlist" && item.source === "gap" && !src && (
+          <button
+            type="button"
+            onClick={generateImage}
+            disabled={imageState === "generating"}
+            className="mt-3 h-10 w-full rounded-full border border-line text-[10px] font-bold uppercase tracking-widest text-accent disabled:opacity-50"
+          >
+            {imageState === "generating"
+              ? "Generating preview..."
+              : imageState === "failed"
+                ? "Retry image"
+                : "Generate preview"}
+          </button>
+        )}
       </div>
     </div>
   );
