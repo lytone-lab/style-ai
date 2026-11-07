@@ -353,15 +353,22 @@ export default function OutfitBuilderPage() {
       if (!user) throw new Error("Please log in again.");
 
       const groupId = outfitId || crypto.randomUUID();
+      const wearIds = getGarments(look)
+        .filter((g) => g.status === "ready")
+        .map((g) => g.id);
+
+      if (wearIds.length < 2) {
+        throw new Error("Some pieces in this look are no longer in your closet.");
+      }
 
       const { error: insertError } = await supabase
         .from("wear_logs")
         .insert(
-          look.item_ids.map((itemId) => ({
+          wearIds.map((itemId) => ({
             user_id: user.id,
             item_id: itemId,
             outfit_id: groupId,
-            worn_on: new Date().toISOString().slice(0, 10),
+            worn_on: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
           }))
         );
 
@@ -370,7 +377,7 @@ export default function OutfitBuilderPage() {
       // Update the local Zustand wear counters after the database succeeds.
       const store = useStore.getState();
 
-      for (const itemId of look.item_ids) {
+      for (const itemId of wearIds) {
         const current = store.byId[itemId];
 
         if (current) {
