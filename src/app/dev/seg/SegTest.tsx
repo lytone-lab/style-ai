@@ -50,6 +50,78 @@ function loadOrt(): Promise<OrtGlobal> {
   })
 }
 
+const PERSON_IDS = [2, 11, 12, 13, 14, 15]
+
+function personShare(labels: Uint8Array): number {
+  let n = 0
+  for (let i = 0; i < labels.length; i++) if (PERSON_IDS.includes(labels[i])) n++
+  return n / labels.length
+}
+
+// Majority vote in a (2r+1) square: smooths ragged edges and fills pinholes.
+function modeFilter(labels: Uint8Array, W: number, H: number, r: number): Uint8Array {
+  const out = new Uint8Array(labels.length)
+  const counts = new Int32Array(18)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      counts.fill(0)
+      const y0 = Math.max(0, y - r)
+      const y1 = Math.min(H - 1, y + r)
+      const x0 = Math.max(0, x - r)
+      const x1 = Math.min(W - 1, x + r)
+      for (let yy = y0; yy <= y1; yy++) {
+        for (let xx = x0; xx <= x1; xx++) counts[labels[yy * W + xx]]++
+      }
+      let best = labels[y * W + x]
+      let bc = counts[best]
+      for (let c = 0; c < 18; c++) {
+        if (counts[c] > bc) { bc = counts[c]; best = c }
+      }
+      out[y * W + x] = best
+    }
+  }
+  return out
+}
+
+// Per garment group: keep the biggest piece and any piece at least 20% of its size.
+function keepMainParts(labels: Uint8Array, W: number, H: number): number {
+  let removed = 0
+  const seen = new Uint8Array(W * H)
+  const queue = new Int32Array(W * H)
+  for (const g of GARMENTS) {
+    const inGroup = (i: number) => g.ids.includes(labels[i])
+    const comps: number[][] = []
+    seen.fill(0)
+    for (let s = 0; s < W * H; s++) {
+      if (seen[s] || !inGroup(s)) continue
+      let head = 0
+      let tail = 0
+      queue[tail++] = s
+      seen[s] = 1
+      const px: number[] = []
+      while (head < tail) {
+        const i = queue[head++]
+        px.push(i)
+        const x = i % W
+        if (x > 0 && !seen[i - 1] && inGroup(i - 1)) { seen[i - 1] = 1; queue[tail++] = i - 1 }
+        if (x < W - 1 && !seen[i + 1] && inGroup(i + 1)) { seen[i + 1] = 1; queue[tail++] = i + 1 }
+        if (i >= W && !seen[i - W] && inGroup(i - W)) { seen[i - W] = 1; queue[tail++] = i - W }
+        if (i < W * H - W && !seen[i + W] && inGroup(i + W)) { seen[i + W] = 1; queue[tail++] = i + W }
+      }
+      comps.push(px)
+    }
+    if (comps.length === 0) continue
+    const biggest = Math.max(...comps.map((c) => c.length))
+    for (const c of comps) {
+      if (c.length < biggest * 0.2) {
+        for (const i of c) labels[i] = 0
+        removed += c.length
+      }
+    }
+  }
+  return removed
+}
+
 export default function SegTest() {
   const sessionRef = useRef<OrtSession | null>(null)
   const [status, setStatus] = useState('Pick a photo to run the model.')
@@ -58,6 +130,8 @@ export default function SegTest() {
   const [overlay, setOverlay] = useState<string | null>(null)
   const [cutouts, setCutouts] = useState<Cutout[]>([])
   const [found, setFound] = useState<string[]>([])
+  const [clean, setClean] = useState(true)
+  const [note, setNote] = useState('')
 
   const onFile = async (file: File | undefined) => {
     if (!file || busy) return
@@ -66,6 +140,7 @@ export default function SegTest() {
     setCutouts([])
     setFound([])
     setStats('')
+    setNote('')
     try {
       setStatus('Loading runtime...')
       const ort = await loadOrt()
@@ -144,6 +219,17 @@ export default function SegTest() {
           labels[y * W + x] = bi
         }
       }
+
+      const person = personShare(labels)
+      let removedPx = 0
+      if (clean) {
+        labels.set(modeFilter(labels, W, H, 2))
+        removedPx = keepMainParts(labels, W, H)
+      }
+      const notes: string[] = []
+      if (person < 0.005) notes.push('No person detected: this looks like a flat-lay or product photo. The model was trained on worn clothes, so its garment names are unreliable here.')
+      if (clean) notes.push('Mask cleanup on: removed ' + removedPx + ' stray pixels.')
+      setNote(notes.join(' '))
 
       // class map on top of the photo
       const mapC = document.createElement('canvas')
@@ -253,8 +339,14 @@ export default function SegTest() {
         />
       </label>
 
+      <label className="mt-3 flex items-center gap-2 text-[11px] text-muted">
+        <input type="checkbox" checked={clean} disabled={busy} onChange={(e) => setClean(e.target.checked)} />
+        Clean masks (smooth edges, drop stray fragments)
+      </label>
+
       <p className="mt-3 text-[12px] text-muted">{status}</p>
       {stats && <p className="mt-1 break-words text-[10px] text-muted">{stats}</p>}
+      {note && <p className="mt-1 text-[11px] leading-relaxed text-accent">{note}</p>}
 
       {overlay && (
         <section className="mt-5">
