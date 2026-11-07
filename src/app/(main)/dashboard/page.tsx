@@ -12,7 +12,7 @@ import { newId, useStore, type Item } from "@/lib/store";
 import EmptyState from "@/components/EmptyState";
 
 const DISMISS_KEY = "style-ai:dismissed-gaps";
-const GAP_KEY = "style-ai:gap";
+const GAP_KEY = "style-ai:gap:profile-aware-v1";
 
 type Gap = { item: string; reason: string };
 

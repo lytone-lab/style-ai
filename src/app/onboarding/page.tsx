@@ -134,7 +134,6 @@ export default function OnboardingPage() {
           {
             id: session.user.id,
             profile_metadata: metadata,
-            updated_at: new Date().toISOString(),
           },
           { onConflict: "id" }
         )

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { getProfilePreferenceContext, parseProfilePreferences } from "@/lib/profilePreferences";
 
 export const runtime = "nodejs";
 
@@ -7,6 +8,17 @@ export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { data: profileRow, error: profileError } = await supabase
+    .from("profiles")
+    .select("profile_metadata")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profileError) {
+    console.error("Wardrobe suggestions: couldn't load profile preferences:", profileError.message);
+  }
+
+  const profile = parseProfilePreferences(profileRow?.profile_metadata);
 
   const { data: rows, error } = await supabase
     .from("items")
@@ -39,8 +51,12 @@ export async function GET() {
         messages: [
           {
             role: "system",
-            content:
-              'You are a fashion stylist. From the user\'s closet, suggest ONE garment or accessory type they are missing that would unlock many new outfit combinations. It must not already be in the closet. Return only JSON: {"item": "short name", "reason": "one sentence, max 20 words"}.',
+            content: [
+              `You are a fashion stylist. From the user's closet, suggest ONE garment or accessory type they are missing that would unlock many new outfit combinations. It must not already be in the closet. Return only JSON: {"item": "short name", "reason": "one sentence, max 20 words"}.`,
+              profile
+                ? getProfilePreferenceContext(profile, "wardrobe-gap")
+                : "No saved style profile is available. Use the existing closet to identify a versatile missing item.",
+            ].join("\n\n"),
           },
           { role: "user", content: "My closet: " + owned.slice(0, 50).join(", ") },
         ],
