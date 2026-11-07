@@ -157,18 +157,20 @@ function Tile({ item, hero = false, onOpen }: { item: Item; hero?: boolean; onOp
           )}
         </div>
 
-        {item.status === "wishlist" && item.source === "gap" && !src && (
+        {item.status === "wishlist" && item.source === "gap" && (
           <button
             type="button"
             onClick={generateImage}
-            disabled={imageState === "generating"}
+            disabled={imageState === "generating" || Boolean(src)}
             className="mt-3 h-10 w-full rounded-full border border-line text-[10px] font-bold uppercase tracking-widest text-accent disabled:opacity-50"
           >
             {imageState === "generating"
               ? "Generating preview..."
-              : imageState === "failed"
-                ? "Retry image"
-                : "Generate preview"}
+              : src
+                ? "Preview ready"
+                : imageState === "failed"
+                  ? "Retry image"
+                  : "Generate preview"}
           </button>
         )}
       </div>
