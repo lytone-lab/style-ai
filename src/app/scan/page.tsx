@@ -11,7 +11,6 @@ import { putPending, takePending, clearPending } from "@/lib/outbox";
 import { getErrorMessage, isAbortError } from "@/lib/errors";
 import ScanStatus from "@/components/ScanStatus";
 
-import { usePremium } from "@/lib/premium";
 type CropBox = { x: number; y: number; w: number; h: number };
 type Point = { x: number; y: number };
 type DetectedItem = { name: string; cropBox: CropBox | null; lasso?: Point[] | null; previewUrl?: string };
@@ -556,8 +555,7 @@ function CropBoxEditor({ imageUrl, box, lasso, onComplete, onLasso }: { imageUrl
   const [draft, setDraft] = useState<CropBox | null>(null);
   const [draftPath, setDraftPath] = useState<Point[] | null>(null);
   const [mode, setMode] = useState<"box" | "lasso">("box");
-  const [upsell, setUpsell] = useState(false);
-  const { premium } = usePremium();
+  
 
   useEffect(() => {
     const im = new window.Image();
@@ -594,8 +592,6 @@ function CropBoxEditor({ imageUrl, box, lasso, onComplete, onLasso }: { imageUrl
   };
 
   const chooseMode = (m: "box" | "lasso") => {
-    if (m === "lasso" && !premium) { setUpsell(true); return; }
-    setUpsell(false);
     setMode(m);
   };
 
@@ -727,15 +723,10 @@ function CropBoxEditor({ imageUrl, box, lasso, onComplete, onLasso }: { imageUrl
       <div className="absolute left-2 top-2 z-10 flex gap-2" onPointerDown={(e) => e.stopPropagation()}>
         <button type="button" onClick={() => chooseMode("box")} className={pill(mode === "box")}>Box</button>
         <button type="button" onClick={() => chooseMode("lasso")} className={pill(mode === "lasso")}>
-          {premium ? "Lasso" : "Lasso \u00B7 Premium"}
+          Lasso
         </button>
       </div>
 
-      {upsell && (
-        <p className="pointer-events-none absolute bottom-2 left-2 right-2 z-10 rounded-full bg-black/70 px-3 py-1.5 text-center text-[11px] text-white">
-          Lasso cropping is a Premium feature.
-        </p>
-      )}
     </div>
   );
 }
