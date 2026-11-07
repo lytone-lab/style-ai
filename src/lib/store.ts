@@ -232,13 +232,31 @@ const createScanSlice: StateCreator<Store, [], [], ScanSlice> = (set, get) => ({
   },
 })
 
+/* ============================ Profile slice ============================ */
+
+export type ProfileMetadata = {
+  aesthetic: 'minimalist' | 'streetwear' | 'old_money' | 'avant_garde'
+  wardrobe_goal: 'capsule_wardrobe' | 'cost_per_wear' | 'stop_repeating'
+  shopping_budget: 'budget' | 'mid_range' | 'luxury'
+}
+
+type ProfileSlice = {
+  profileMetadata: ProfileMetadata | null
+  setProfileMetadata: (metadata: ProfileMetadata | null) => void
+}
+
+const createProfileSlice: StateCreator<Store, [], [], ProfileSlice> = (set) => ({
+  profileMetadata: null,
+  setProfileMetadata: (metadata) => set({ profileMetadata: metadata }),
+})
 /* ============================ Store ============================ */
 
-type Store = ClosetSlice & ScanSlice
+type Store = ClosetSlice & ScanSlice & ProfileSlice
 
 export const useStore = create<Store>()((...a) => ({
   ...createClosetSlice(...a),
   ...createScanSlice(...a),
+  ...createProfileSlice(...a),
 }))
 
 /* ============================ Selector hooks ============================ */

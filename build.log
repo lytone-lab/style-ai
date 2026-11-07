@@ -6,14 +6,21 @@
    - Environments: .env.local
 
    Creating an optimized production build ...
- ✓ Compiled successfully in 16.9s
+<w> [webpack.cache.PackFileCacheStrategy] Serializing big strings (114kiB) impacts deserialization performance (consider using Buffer instead and decode when needed)
+<w> [webpack.cache.PackFileCacheStrategy] Serializing big strings (268kiB) impacts deserialization performance (consider using Buffer instead and decode when needed)
+ ✓ Compiled successfully in 26.1s
    Linting and checking validity of types ...
+
+./src/app/(main)/dashboard/page.tsx
+94:6  Warning: React Hook useEffect has a missing dependency: 'scans.length'. Either include it or remove the dependency array.  react-hooks/exhaustive-deps
+
+info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules
    Collecting page data ...
-   Generating static pages (0/22) ...
-   Generating static pages (5/22) 
-   Generating static pages (10/22) 
-   Generating static pages (16/22) 
- ✓ Generating static pages (22/22)
+   Generating static pages (0/23) ...
+   Generating static pages (5/23) 
+   Generating static pages (11/23) 
+   Generating static pages (17/23) 
+ ✓ Generating static pages (23/23)
    Finalizing page optimization ...
    Collecting build traces ...
 
@@ -29,14 +36,15 @@ Route (app)                                 Size  First Load JS
 ├ ƒ /api/try-on                            138 B         103 kB
 ├ ƒ /api/waitlist                          138 B         103 kB
 ├ ○ /closet                              27.1 kB         208 kB
-├ ○ /dashboard                           5.77 kB         187 kB
+├ ○ /dashboard                           5.83 kB         187 kB
 ├ ○ /dashboard/try-on                    2.66 kB         109 kB
 ├ ○ /icon.svg                                0 B            0 B
 ├ ○ /login                               1.63 kB         178 kB
+├ ○ /onboarding                          4.72 kB         177 kB
 ├ ○ /privacy                               817 B         107 kB
-├ ○ /profile                             3.96 kB         180 kB
+├ ○ /profile                                4 kB         180 kB
 ├ ○ /robots.txt                            138 B         103 kB
-├ ○ /scan                                9.79 kB         191 kB
+├ ○ /scan                                10.3 kB         192 kB
 └ ○ /terms                                 690 B         107 kB
 + First Load JS shared by all             103 kB
   ├ chunks/255-b1e2483a7e02feee.js       46.6 kB
@@ -44,7 +52,7 @@ Route (app)                                 Size  First Load JS
   └ other shared chunks (total)          2.22 kB
 
 
-ƒ Middleware                             94.6 kB
+ƒ Middleware                             94.8 kB
 
 ○  (Static)   prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
