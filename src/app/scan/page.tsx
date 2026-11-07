@@ -11,8 +11,10 @@ import { putPending, takePending, clearPending } from "@/lib/outbox";
 import { getErrorMessage, isAbortError } from "@/lib/errors";
 import ScanStatus from "@/components/ScanStatus";
 
+import { usePremium } from "@/lib/premium";
 type CropBox = { x: number; y: number; w: number; h: number };
-type DetectedItem = { name: string; cropBox: CropBox | null; previewUrl?: string };
+type Point = { x: number; y: number };
+type DetectedItem = { name: string; cropBox: CropBox | null; lasso?: Point[] | null; previewUrl?: string };
 type OutfitCheckResult = {
   detected_items: string[]; 
   dominant_colors: string[];
@@ -131,7 +133,7 @@ export default function OutfitAnalysisPage() {
   const handleDrop = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); event.stopPropagation(); setIsDragging(false); selectFile(event.dataTransfer.files[0]); };
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); event.stopPropagation(); setIsDragging(true); };
 
-  const cropImage = async (sourceFile: File, box: CropBox): Promise<Blob> => {
+  const cropImage = async (sourceFile: File, box: CropBox, lasso?: Point[]): Promise<Blob> => {
     return new Promise((resolve, reject) => {
       const img = new window.Image();
       img.onload = () => {
@@ -146,6 +148,18 @@ export default function OutfitAnalysisPage() {
 
         canvas.width = cropWidth;
         canvas.height = cropHeight;
+        if (lasso && lasso.length >= 3) {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, cropWidth, cropHeight);
+          ctx.beginPath();
+          lasso.forEach((pt, k) => {
+            const px = pt.x * img.width - xmin;
+            const py = pt.y * img.height - ymin;
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          });
+          ctx.closePath();
+          ctx.clip();
+        }
         ctx.drawImage(img, xmin, ymin, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
         
         canvas.toBlob((blob) => {
@@ -220,7 +234,7 @@ export default function OutfitAnalysisPage() {
     if (!file) return;
     setEditedItems(prev => {
       const newItems = [...prev];
-      newItems[index].cropBox = newBox;
+      newItems[index].cropBox = newBox; newItems[index].lasso = null;
       return newItems;
     });
     try {
@@ -234,6 +248,30 @@ export default function OutfitAnalysisPage() {
     } catch (e) { console.warn("Preview failed", e); }
   };
 
+  const commitLasso = async (index: number, points: Point[]) => {
+    if (!file) return;
+    const xs = points.map((q) => q.x);
+    const ys = points.map((q) => q.y);
+    const bx = Math.min(...xs);
+    const by = Math.min(...ys);
+    const bbox: CropBox = { x: bx, y: by, w: Math.max(...xs) - bx, h: Math.max(...ys) - by };
+    setEditedItems(prev => {
+      const newItems = [...prev];
+      newItems[index].cropBox = bbox;
+      newItems[index].lasso = points;
+      return newItems;
+    });
+    try {
+      const blob = await cropImage(file, bbox, points);
+      setEditedItems(prev => {
+        const newItems = [...prev];
+        if (newItems[index].previewUrl) URL.revokeObjectURL(newItems[index].previewUrl!);
+        newItems[index].previewUrl = URL.createObjectURL(blob);
+        return newItems;
+      });
+    } catch (e) { console.warn("Lasso preview failed", e); }
+  };
+
   // --- OPTIMISTIC SAVE ---
   // Items go into the store instantly (shimmer cards); cutouts happen in the background.
   const saveToCloset = async () => {
@@ -243,7 +281,7 @@ export default function OutfitAnalysisPage() {
       harmony: result.harmony_score,
       vibe: result.vibe,
       styleArchetype: result.style_archetype,
-      items: editedItems.map((it) => ({ name: it.name, cropBox: it.cropBox })),
+      items: editedItems.map((it) => ({ name: it.name, cropBox: it.cropBox, lasso: it.lasso ?? null })),
       crop: cropImage,
     });
     router.push("/closet");
@@ -456,7 +494,7 @@ export default function OutfitAnalysisPage() {
                         newItems[activeEditIndex].cropBox = newBox;
                         setEditedItems(newItems);
                      }} 
-                     onComplete={(newBox) => commitCropBox(activeEditIndex, newBox)}
+                     onComplete={(newBox) => commitCropBox(activeEditIndex, newBox)} lasso={editedItems[activeEditIndex].lasso ?? null} onLasso={(pts) => commitLasso(activeEditIndex, pts)}
                    />
                  )}
               </div>
@@ -509,21 +547,24 @@ export default function OutfitAnalysisPage() {
   );
 }
 
-function CropBoxEditor({ imageUrl, box, onComplete }: { imageUrl: string; box: CropBox; onChange?: (b: CropBox) => void; onComplete: (b: CropBox) => void }) {
+function CropBoxEditor({ imageUrl, box, lasso, onComplete, onLasso }: { imageUrl: string; box: CropBox; lasso?: Point[] | null; onChange?: (b: CropBox) => void; onComplete: (b: CropBox) => void; onLasso?: (pts: Point[]) => void }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
+  const pathRef = useRef<Point[] | null>(null);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [frame, setFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [draft, setDraft] = useState<CropBox | null>(null);
+  const [draftPath, setDraftPath] = useState<Point[] | null>(null);
+  const [mode, setMode] = useState<"box" | "lasso">("box");
+  const [upsell, setUpsell] = useState(false);
+  const { premium } = usePremium();
 
-  // Learn the photo's real size.
   useEffect(() => {
     const im = new window.Image();
     im.onload = () => setNatural({ w: im.naturalWidth, h: im.naturalHeight });
     im.src = imageUrl;
   }, [imageUrl]);
 
-  // Where the photo is actually drawn inside the container (object-contain math).
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !natural) return;
@@ -552,36 +593,88 @@ function CropBoxEditor({ imageUrl, box, onComplete }: { imageUrl: string; box: C
     };
   };
 
+  const chooseMode = (m: "box" | "lasso") => {
+    if (m === "lasso" && !premium) { setUpsell(true); return; }
+    setUpsell(false);
+    setMode(m);
+  };
+
+  const thin = (path: Point[]): Point[] => {
+    if (path.length <= 240) return path;
+    const step = Math.ceil(path.length / 240);
+    const out = path.filter((_, k) => k % step === 0);
+    const last = path[path.length - 1];
+    if (out[out.length - 1] !== last) out.push(last);
+    return out;
+  };
+
   const handlePointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
-    const p = toFrac(e);
-    if (!p) return;
+    const pt = toFrac(e);
+    if (!pt) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    startRef.current = p;
-    setDraft({ x: p.x, y: p.y, w: 0, h: 0 });
+    if (mode === "lasso") {
+      pathRef.current = [pt];
+      setDraftPath([pt]);
+      return;
+    }
+    startRef.current = pt;
+    setDraft({ x: pt.x, y: pt.y, w: 0, h: 0 });
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    const s = startRef.current;
-    if (!s) return;
-    const p = toFrac(e);
-    if (!p) return;
+    if (mode === "lasso") {
+      const path = pathRef.current;
+      if (!path) return;
+      const pt = toFrac(e);
+      if (!pt) return;
+      const last = path[path.length - 1];
+      if (Math.hypot(pt.x - last.x, pt.y - last.y) < 0.004) return;
+      path.push(pt);
+      setDraftPath([...path]);
+      return;
+    }
+    const st = startRef.current;
+    if (!st) return;
+    const pt = toFrac(e);
+    if (!pt) return;
     setDraft({
-      x: Math.min(s.x, p.x),
-      y: Math.min(s.y, p.y),
-      w: Math.abs(p.x - s.x),
-      h: Math.abs(p.y - s.y),
+      x: Math.min(st.x, pt.x),
+      y: Math.min(st.y, pt.y),
+      w: Math.abs(pt.x - st.x),
+      h: Math.abs(pt.y - st.y),
     });
   };
 
   const handlePointerUp = () => {
+    if (mode === "lasso") {
+      const path = pathRef.current;
+      pathRef.current = null;
+      setDraftPath(null);
+      if (path && path.length >= 8) {
+        const xs = path.map((q) => q.x);
+        const ys = path.map((q) => q.y);
+        const w = Math.max(...xs) - Math.min(...xs);
+        const h = Math.max(...ys) - Math.min(...ys);
+        if (w > 0.05 && h > 0.05) onLasso?.(thin(path));
+      }
+      return;
+    }
     const d = draft;
     startRef.current = null;
     setDraft(null);
     if (d && d.w > 0.05 && d.h > 0.05) onComplete(d);
   };
 
-  const shown = draft ?? (box.w > 0 && box.h > 0 ? box : null);
+  const hasLasso = !!lasso && lasso.length >= 3;
+  const boxShown = draft ?? (!hasLasso && box.w > 0 && box.h > 0 ? box : null);
+  const livePath = draftPath ?? (hasLasso ? lasso : null);
+  const pts = (arr: Point[]) => arr.map((q) => q.x + "," + q.y).join(" ");
+  const dim = (arr: Point[]) => "M0 0H1V1H0Z M" + arr.map((q) => q.x + " " + q.y).join(" L") + " Z";
+
+  const pill = (active: boolean) =>
+    "h-8 rounded-full px-3 text-[10px] font-black uppercase tracking-widest " +
+    (active ? "bg-white text-black" : "bg-black/60 text-white");
 
   return (
     <div
@@ -599,14 +692,14 @@ function CropBoxEditor({ imageUrl, box, onComplete }: { imageUrl: string; box: C
         >
           <Image src={imageUrl} alt="Crop base" fill unoptimized sizes="100vw" className="pointer-events-none select-none object-fill" />
 
-          {shown && (
+          {boxShown && (
             <div
               className="absolute border border-canvas shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none"
               style={{
-                left: `${shown.x * 100}%`,
-                top: `${shown.y * 100}%`,
-                width: `${shown.w * 100}%`,
-                height: `${shown.h * 100}%`,
+                left: `${boxShown.x * 100}%`,
+                top: `${boxShown.y * 100}%`,
+                width: `${boxShown.w * 100}%`,
+                height: `${boxShown.h * 100}%`,
               }}
             >
               <div className="absolute top-0 left-0 w-2 h-2 bg-canvas -translate-x-1/2 -translate-y-1/2" />
@@ -615,7 +708,33 @@ function CropBoxEditor({ imageUrl, box, onComplete }: { imageUrl: string; box: C
               <div className="absolute bottom-0 right-0 w-2 h-2 bg-canvas translate-x-1/2 translate-y-1/2" />
             </div>
           )}
+
+          {livePath && (
+            <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none">
+              {draftPath ? (
+                <polyline points={pts(draftPath)} fill="none" stroke="#F5F2EC" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+              ) : (
+                <>
+                  <path d={dim(livePath)} fill="rgba(0,0,0,0.6)" fillRule="evenodd" />
+                  <polygon points={pts(livePath)} fill="none" stroke="#F5F2EC" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                </>
+              )}
+            </svg>
+          )}
         </div>
+      )}
+
+      <div className="absolute left-2 top-2 z-10 flex gap-2" onPointerDown={(e) => e.stopPropagation()}>
+        <button type="button" onClick={() => chooseMode("box")} className={pill(mode === "box")}>Box</button>
+        <button type="button" onClick={() => chooseMode("lasso")} className={pill(mode === "lasso")}>
+          {premium ? "Lasso" : "Lasso \u00B7 Premium"}
+        </button>
+      </div>
+
+      {upsell && (
+        <p className="pointer-events-none absolute bottom-2 left-2 right-2 z-10 rounded-full bg-black/70 px-3 py-1.5 text-center text-[11px] text-white">
+          Lasso cropping is a Premium feature.
+        </p>
       )}
     </div>
   );

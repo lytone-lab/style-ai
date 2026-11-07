@@ -5,14 +5,15 @@ import { ensureHydrated } from '@/lib/items'
 import { dominantColor } from '@/lib/color'
 
 export type CropBox = { x: number; y: number; w: number; h: number }
+export type Point = { x: number; y: number }
 
 export type SaveOutfitInput = {
   file: File
   harmony: number
   vibe: string
   styleArchetype: string
-  items: { name: string; cropBox: CropBox | null }[]
-  crop: (file: File, box: CropBox) => Promise<Blob>
+  items: { name: string; cropBox: CropBox | null; lasso?: Point[] | null }[]
+  crop: (file: File, box: CropBox, lasso?: Point[]) => Promise<Blob>
 }
 
 const DEFAULT_BOX: CropBox = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
@@ -163,7 +164,7 @@ async function run(input: SaveOutfitInput, rows: Item[], outfitId: string) {
       const row = rows[i]
       const src = input.items[i]
       try {
-        const cropped = await input.crop(input.file, src.cropBox ?? DEFAULT_BOX)
+        const cropped = await input.crop(input.file, src.cropBox ?? DEFAULT_BOX, src.lasso ?? undefined)
         const small = await downscaleToJpeg(cropped, 1024)
         let out: Blob = small
         let ext = 'jpg'
