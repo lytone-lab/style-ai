@@ -376,12 +376,12 @@ export default function OutfitAnalysisPage() {
               
               <div className="flex overflow-x-auto gap-4 pb-4 snap-x snap-mandatory scrollbar-hide w-full overscroll-x-contain">
                 {editedItems.map((item, i) => (
-                  <div key={i} className="flex flex-col shrink-0 w-[130px] snap-center">
+                  <div key={i} role="button" onClick={() => { setIsEditingItems(true); setActiveEditIndex(i); }} className="flex flex-col shrink-0 w-[130px] snap-center cursor-pointer">
                     <div className="relative w-full aspect-square bg-card border border-line rounded-card overflow-hidden mb-2 flex items-center justify-center">
                        {item.previewUrl ? (
                          <Image src={item.previewUrl} alt={item.name} fill className="object-cover opacity-90" unoptimized />
                        ) : (
-                         <span className="text-xs text-muted text-center px-2">Needs crop</span>
+                         <span className="text-[9px] font-black uppercase tracking-widest text-accent text-center px-2">Tap to crop</span>
                        )}
                     </div>
                     <p className="text-sm font-medium text-ink line-clamp-2 leading-tight">{item.name}</p>
@@ -389,7 +389,18 @@ export default function OutfitAnalysisPage() {
                 ))}
               </div>
 
-              <div className="flex justify-end mt-1 px-1">
+              <div className="flex items-center justify-between mt-1 px-1">
+                {editedItems.some((it) => !it.cropBox) ? (
+                  <button
+                    type="button"
+                    onClick={() => { setIsEditingItems(true); setActiveEditIndex(Math.max(0, editedItems.findIndex((it) => !it.cropBox))); }}
+                    className="text-[10px] font-black uppercase tracking-widest text-accent"
+                  >
+                    {editedItems.filter((it) => !it.cropBox).length} of {editedItems.length} need a crop
+                  </button>
+                ) : (
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-muted">All pieces cropped</span>
+                )}
                 <button 
                   onClick={() => { setIsEditingItems(true); setActiveEditIndex(0); }} 
                   className="flex items-center justify-center bg-card border border-line rounded-card p-2.5 active:scale-95 transition-transform"
@@ -451,6 +462,7 @@ export default function OutfitAnalysisPage() {
               </div>
 
               <div className="mb-6">
+                <p className="mb-4 text-[12px] leading-relaxed text-[#AAAAAA]">Drag on the photo to draw a box around &ldquo;{editedItems[activeEditIndex].name}&rdquo;. Lift your finger to set the crop.</p>
                 <p className="text-[10px] font-bold text-[#888888] uppercase mb-2">Select Item</p>
                 <div className="flex overflow-x-auto gap-3 pb-2 scrollbar-hide">
                   {editedItems.map((item, i) => (
@@ -465,7 +477,7 @@ export default function OutfitAnalysisPage() {
                           {item.previewUrl ? (
                             <Image src={item.previewUrl} alt="" fill className="object-cover" unoptimized />
                           ) : (
-                            <span className="text-[8px] text-[#555] font-bold">EMPTY</span>
+                            <span className="text-[8px] text-[#555] font-bold">NO CROP</span>
                           )}
                        </div>
                        <span className="text-[10px] font-bold text-white truncate w-full text-center px-1">{item.name}</span>
