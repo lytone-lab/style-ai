@@ -430,7 +430,7 @@ export default function OutfitAnalysisPage() {
           <div className="bg-[#111111] rounded-t-xl p-6 border-t border-[#222222] w-full max-w-md mx-auto max-h-[90vh] flex flex-col animate-slide-up">
             <div className="flex justify-between items-center mb-4 shrink-0">
               <h3 className="font-serif text-[24px] tracking-tight">Manual Crop</h3>
-              <button onClick={() => setIsEditingItems(false)} className="text-[#888888] bg-[#222222] rounded-full w-10 h-10 flex items-center justify-center text-lg">✕</button>
+              <button onClick={() => setIsEditingItems(false)} className="text-[#888888] bg-[#222222] rounded-full w-10 h-10 flex items-center justify-center text-lg">&times;</button>
             </div>
             
             <div className="flex-1 min-h-0 overflow-y-auto flex flex-col mb-4 scrollbar-hide">
@@ -497,69 +497,112 @@ export default function OutfitAnalysisPage() {
   );
 }
 
-function CropBoxEditor({ imageUrl, box, onChange, onComplete }: { imageUrl: string; box: CropBox; onChange: (b: CropBox) => void; onComplete: (b: CropBox) => void }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [isDrawing, setIsDrawing] = useState(false);
-  const [startPos, setStartPos] = useState({ x: 0, y: 0 });
+function CropBoxEditor({ imageUrl, box, onComplete }: { imageUrl: string; box: CropBox; onChange?: (b: CropBox) => void; onComplete: (b: CropBox) => void }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [frame, setFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [draft, setDraft] = useState<CropBox | null>(null);
+
+  // Learn the photo's real size.
+  useEffect(() => {
+    const im = new window.Image();
+    im.onload = () => setNatural({ w: im.naturalWidth, h: im.naturalHeight });
+    im.src = imageUrl;
+  }, [imageUrl]);
+
+  // Where the photo is actually drawn inside the container (object-contain math).
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !natural) return;
+    const measure = () => {
+      const cw = el.clientWidth;
+      const ch = el.clientHeight;
+      if (!cw || !ch) return;
+      const scale = Math.min(cw / natural.w, ch / natural.h);
+      const width = natural.w * scale;
+      const height = natural.h * scale;
+      setFrame({ left: (cw - width) / 2, top: (ch - height) / 2, width, height });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [natural]);
+
+  const toFrac = (e: React.PointerEvent) => {
+    const el = wrapRef.current;
+    if (!el || !frame) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (e.clientX - r.left - frame.left) / frame.width)),
+      y: Math.max(0, Math.min(1, (e.clientY - r.top - frame.top) / frame.height)),
+    };
+  };
 
   const handlePointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setIsDrawing(true);
-    const x = (e.clientX - rect.left) / rect.width;
-    const y = (e.clientY - rect.top) / rect.height;
-    setStartPos({ x, y });
-    onChange({ x, y, w: 0, h: 0 });
+    const p = toFrac(e);
+    if (!p) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    startRef.current = p;
+    setDraft({ x: p.x, y: p.y, w: 0, h: 0 });
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!isDrawing || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    
-    const currentX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const currentY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-
-    onChange({
-      x: Math.min(startPos.x, currentX),
-      y: Math.min(startPos.y, currentY),
-      w: Math.abs(currentX - startPos.x),
-      h: Math.abs(currentY - startPos.y),
+    const s = startRef.current;
+    if (!s) return;
+    const p = toFrac(e);
+    if (!p) return;
+    setDraft({
+      x: Math.min(s.x, p.x),
+      y: Math.min(s.y, p.y),
+      w: Math.abs(p.x - s.x),
+      h: Math.abs(p.y - s.y),
     });
   };
 
   const handlePointerUp = () => {
-    setIsDrawing(false);
-    if (box.w > 0.05 && box.h > 0.05) {
-      onComplete(box);
-    }
+    const d = draft;
+    startRef.current = null;
+    setDraft(null);
+    if (d && d.w > 0.05 && d.h > 0.05) onComplete(d);
   };
 
+  const shown = draft ?? (box.w > 0 && box.h > 0 ? box : null);
+
   return (
-    <div 
-      ref={containerRef}
+    <div
+      ref={wrapRef}
       className="absolute inset-0 cursor-crosshair touch-none"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      <Image src={imageUrl} alt="Crop base" fill unoptimized sizes="100vw" className="h-full w-full object-contain pointer-events-none" />
-      
-      {box.w > 0 && (
-        <div 
-          className="absolute border border-canvas shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none"
-          style={{ 
-            left: `${box.x * 100}%`, 
-            top: `${box.y * 100}%`, 
-            width: `${box.w * 100}%`, 
-            height: `${box.h * 100}%` 
-          }}
+      {frame && (
+        <div
+          className="absolute"
+          style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height }}
         >
-          <div className="absolute top-0 left-0 w-2 h-2 bg-canvas -translate-x-1/2 -translate-y-1/2" />
-          <div className="absolute top-0 right-0 w-2 h-2 bg-canvas translate-x-1/2 -translate-y-1/2" />
-          <div className="absolute bottom-0 left-0 w-2 h-2 bg-canvas -translate-x-1/2 translate-y-1/2" />
-          <div className="absolute bottom-0 right-0 w-2 h-2 bg-canvas translate-x-1/2 translate-y-1/2" />
+          <Image src={imageUrl} alt="Crop base" fill unoptimized sizes="100vw" className="pointer-events-none select-none object-fill" />
+
+          {shown && (
+            <div
+              className="absolute border border-canvas shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none"
+              style={{
+                left: `${shown.x * 100}%`,
+                top: `${shown.y * 100}%`,
+                width: `${shown.w * 100}%`,
+                height: `${shown.h * 100}%`,
+              }}
+            >
+              <div className="absolute top-0 left-0 w-2 h-2 bg-canvas -translate-x-1/2 -translate-y-1/2" />
+              <div className="absolute top-0 right-0 w-2 h-2 bg-canvas translate-x-1/2 -translate-y-1/2" />
+              <div className="absolute bottom-0 left-0 w-2 h-2 bg-canvas -translate-x-1/2 translate-y-1/2" />
+              <div className="absolute bottom-0 right-0 w-2 h-2 bg-canvas translate-x-1/2 translate-y-1/2" />
+            </div>
+          )}
         </div>
       )}
     </div>
