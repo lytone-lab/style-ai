@@ -6,6 +6,9 @@ import { ChangeEvent, DragEvent, useCallback, useEffect, useRef, useState } from
 import { useRouter } from "next/navigation";
 
 import { saveOutfit } from "@/lib/saveOutfit";
+import { ensureHydrated } from "@/lib/items";
+import { useClosetItems } from "@/lib/store";
+import { describeMatch, matchPiece, suggestAddOn, type ScanPiece } from "@/lib/pieces";
 import { downscaleToJpeg } from "@/lib/image";
 import { putPending, takePending, clearPending } from "@/lib/outbox";
 import { getErrorMessage, isAbortError } from "@/lib/errors";
@@ -13,13 +16,14 @@ import ScanStatus from "@/components/ScanStatus";
 
 type CropBox = { x: number; y: number; w: number; h: number };
 type Point = { x: number; y: number };
-type DetectedItem = { name: string; cropBox: CropBox | null; lasso?: Point[] | null; previewUrl?: string };
+type DetectedItem = { name: string; cropBox: CropBox | null; lasso?: Point[] | null; previewUrl?: string; piece?: ScanPiece };
 type OutfitCheckResult = {
   detected_items: string[]; 
   dominant_colors: string[];
   harmony_score: number;
   occasion_fit: string;
   three_fixes: [string, string, string];
+  pieces?: ScanPiece[];
   vibe: string;
   style_archetype: string;
 };
@@ -42,6 +46,12 @@ export default function OutfitAnalysisPage() {
   const [result, setResult] = useState<OutfitCheckResult | null>(null);
   
   const [editedItems, setEditedItems] = useState<DetectedItem[]>([]);
+  const closet = useClosetItems();
+  useEffect(() => { void ensureHydrated().catch(() => undefined); }, []);
+  const pieceMatches = editedItems.map((it) => (it.piece ? matchPiece(it.piece, closet) : null));
+  const matchedIds = new Set(pieceMatches.flatMap((m) => (m && m.best && m.decision !== "new" ? [m.best.item.id] : [])));
+  const scanPieces = editedItems.flatMap((it) => (it.piece ? [it.piece] : []));
+  const addOn = scanPieces.length > 0 ? suggestAddOn(scanPieces, closet, matchedIds) : null;
   const [isEditingItems, setIsEditingItems] = useState(false);
   const [activeEditIndex, setActiveEditIndex] = useState(0);
   
@@ -199,6 +209,7 @@ export default function OutfitAnalysisPage() {
       }
       
       const parsedItems: DetectedItem[] = payload.detected_items.map((item) => ({
+        piece: (payload.pieces ?? []).find((pc) => pc.name === item),
         name: item || "Unknown Item",
         cropBox: null,
         previewUrl: undefined,
@@ -280,7 +291,7 @@ export default function OutfitAnalysisPage() {
       harmony: result.harmony_score,
       vibe: result.vibe,
       styleArchetype: result.style_archetype,
-      items: editedItems.map((it) => ({ name: it.name, cropBox: it.cropBox, lasso: it.lasso ?? null })),
+      items: editedItems.map((it) => ({ name: it.name, cropBox: it.cropBox, lasso: it.lasso ?? null, piece: it.piece ?? null })),
       crop: cropImage,
     });
     router.push("/closet");
@@ -409,6 +420,9 @@ export default function OutfitAnalysisPage() {
             <div className="shrink-0 w-full mt-2">
               <div className="mb-3 px-1 flex justify-between items-center">
                 <p className="text-sm font-semibold text-ink">Pieces identified</p>
+                {process.env.NODE_ENV !== "production" && addOn && (
+                  <span className="ml-3 max-w-[60%] text-right text-[10px] leading-snug text-accent">Add-on: {addOn.item.name}</span>
+                )}
               </div>
               
               <div className="flex overflow-x-auto gap-4 pb-4 snap-x snap-mandatory scrollbar-hide w-full overscroll-x-contain">
@@ -422,6 +436,9 @@ export default function OutfitAnalysisPage() {
                        )}
                     </div>
                     <p className="text-sm font-medium text-ink line-clamp-2 leading-tight">{item.name}</p>
+                    {process.env.NODE_ENV !== "production" && describeMatch(pieceMatches[i]) && (
+                      <p className="mt-1 text-[10px] leading-snug text-accent">{describeMatch(pieceMatches[i])}</p>
+                    )}
                   </div>
                 ))}
               </div>

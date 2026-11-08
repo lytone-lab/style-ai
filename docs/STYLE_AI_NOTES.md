@@ -119,8 +119,8 @@ E. Principles from the owner
 
 ## 14. Current build order (supersedes section 9)
 Status key: [ ] not started, [~] written but unverified, [x] verified.
-1. [~] Step 1: extend /api/outfit-check with `pieces` (spec in section 15). Patch written 2026-11-08. NOT verified until a tsc exit code 0 and a real scan's dev log (section 15) have been seen.
-2. [ ] "Already in your closet" matching plus the add-on suggestion (sections 13A and 16).
+1. [x] Step 1: /api/outfit-check returns `pieces` (spec in section 15). VERIFIED 2026-11-08: tsc exit 0 and two real scans, finish_reason stop, 478 and 638 completion tokens of 1000.
+2. [~] "Already in your closet" matching plus the add-on suggestion (sections 13A and 16): patch 2a written (matcher lib plus dev-only readout on /scan, not wired to saving); tsc 0 but NOT yet seen working in the browser. See section 21.
 3. [ ] Stylist v1, text only: per-item slides, keep/swap/ban, server-side validation (sections 13B and 17).
 4. [ ] Voice layer on the stylist (sections 13C and 18).
 5. [ ] Tag backfill for the existing ready closet items (formality, season, pattern, colours).
@@ -173,3 +173,18 @@ Not yet used anywhere: the new data is only logged. Section 16 consumes it next.
 - The free monthly cap number for AI detection depends on real cost per scan (hosting not chosen; neuron usage never measured).
 - Real Cloudflare neuron usage per edit has never been reported; read the Workers AI usage in the Cloudflare dashboard.
 - Post-build risks (owner's decision to handle after the build): the parsing-model licence (MIT vs WTFPL plus dataset terms), the shared Cloudflare free allowance, the privacy page update (Groq, Cloudflare, voice audio, chosen server host).
+
+## 21. STATUS AT THE END OF SESSION 2026-11-08 (read this first)
+- Step 1 VERIFIED: tsc exit code 0 and two real scans. finish_reason was stop with 478 and 638 completion tokens (max_tokens 1000), 3 and 5 pieces returned, attributes sensible (denim jacket outerwear; tee and trousers marked partial, covered by the jacket). One oddity: white sneakers got covered_by "sway of fabric" at confidence 0.7. Prompt tokens were about 2600 per scan.
+- Patch 2a WRITTEN (tsc must be 0 for it to have been committed; it has NOT yet been seen working in the browser):
+  - src/lib/pieces.ts (new): ScanPiece type, scorePiece, matchPiece (decision auto, ask or new), describeMatch, suggestAddOn (rule-based, no AI-written reason yet).
+  - src/lib/saveOutfit.ts: newly saved items carry the analysed piece in attrs.piece (jsonb in the items table). Saving and wear logging are unchanged (still exact-name splitKnown).
+  - src/app/scan/page.tsx: keeps `pieces` from the analysis per detected item; DEV-ONLY readout (hidden in production): a line under each piece tile like "ASK: Denim jacket 0.78" and an "Add-on: <item>" next to the "Pieces identified" heading. It reads the closet through useClosetItems and ensureHydrated.
+- Untested defaults in pieces.ts: AUTO_SCORE 0.92, AUTO_MARGIN 0.12, ASK_SCORE 0.55, score weights (category 0.25 hard filter, colour families 0.35, descriptive words 0.3, pattern 0.05, formality 0.05). Tune them from the readout.
+- Known limits: two similar pieces (for example two white tees) cannot be told apart without comparing images; items saved before patch 2a have no attrs.piece and no stored category (the items.category column is not written for scan items), so they match on name words and the dominant colour only.
+- TO VERIFY NEXT: (1) the tsc exit code and verify lines printed by patch 2a; (2) screenshots of the /scan results screen showing the dev lines for two scans: one outfit made of pieces already in the closet, one with new pieces. Judge whether auto, ask and new decisions are right.
+- THEN: (a) tune the thresholds; (b) before any UI, present the research (section 19) and UI options for the real flow: "Already in your closet" badge with a "not this one" button, the ask variant ("Is this your navy blazer?"), one wear per piece per day, and the add-on slide with an AI-written reason; (c) change saving so matched pieces log a wear by item id instead of the exact-name splitKnown; (d) then stylist v1, voice, tag backfill, cutout pipeline, premium rebuild (section 14).
+
+## 22. HOW TO START A NEW CHAT WITH THIS PROJECT
+Paste this whole file, then say: "Continue the Style AI project from these notes (2026-11-08). Obey section 2 and the research-first rule. Read sections 13 to 22 first. First reply: confirm the rules and the current state in 3 lines, then wait for me to paste the output of patch 2a (verify lines, tsc exit code, and screenshots of the dev match readout)."
+The owner works only in Windows PowerShell 5.1, wants one pasteable script per change, terse replies, and never to be told to rest.

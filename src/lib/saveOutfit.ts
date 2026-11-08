@@ -3,6 +3,7 @@ import { useStore, newId, type Item } from '@/lib/store'
 import { downscaleToJpeg } from '@/lib/image'
 import { ensureHydrated } from '@/lib/items'
 import { dominantColor } from '@/lib/color'
+import type { ScanPiece } from '@/lib/pieces'
 
 export type CropBox = { x: number; y: number; w: number; h: number }
 export type Point = { x: number; y: number }
@@ -12,7 +13,7 @@ export type SaveOutfitInput = {
   harmony: number
   vibe: string
   styleArchetype: string
-  items: { name: string; cropBox: CropBox | null; lasso?: Point[] | null }[]
+  items: { name: string; cropBox: CropBox | null; lasso?: Point[] | null; piece?: ScanPiece | null }[]
   crop: (file: File, box: CropBox, lasso?: Point[]) => Promise<Blob>
 }
 
@@ -85,7 +86,7 @@ function saveInner(input: SaveOutfitInput, outfitId: string): void {
     source: 'scan',
     imageUrl: null,
     cutoutUrl: null,
-    attrs: { user_edits: { crop: it.cropBox !== null } },
+    attrs: ({ user_edits: { crop: it.cropBox !== null }, ...(it.piece ? { piece: it.piece } : {}) } as Item['attrs']),
     aiSnapshot: { name: it.name, category: '', attrs: {} },
     version: 1,
     wears: 0,
