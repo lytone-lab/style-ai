@@ -48,21 +48,35 @@ export async function POST(request: Request) {
     } catch {
       return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 })
     }
-    if (!isRecord(body) || typeof body.image !== 'string' || typeof body.prompt !== 'string') {
-      return NextResponse.json({ error: 'image and prompt are required.' }, { status: 400 })
+    if (!isRecord(body) || typeof body.prompt !== 'string') {
+      return NextResponse.json({ error: 'prompt and images are required.' }, { status: 400 })
+    }
+    const rawImages: string[] = Array.isArray(body.images)
+      ? body.images.filter((x): x is string => typeof x === 'string')
+      : typeof body.image === 'string'
+        ? [body.image]
+        : []
+    if (rawImages.length < 1 || rawImages.length > 2) {
+      return NextResponse.json({ error: 'Send 1 or 2 images.' }, { status: 400 })
     }
 
     const prompt = body.prompt.replace(/\s+/g, ' ').trim().slice(0, 600)
     if (!prompt) return NextResponse.json({ error: 'Prompt is empty.' }, { status: 400 })
     const size = body.size === 1024 ? 1024 : 512
 
-    const bytes = Buffer.from(stripDataUrl(body.image), 'base64')
-    if (!bytes.length) return NextResponse.json({ error: 'Image is empty.' }, { status: 400 })
-    if (bytes.length > MAX_BYTES) return NextResponse.json({ error: 'Image is too large.' }, { status: 413 })
+    const files: Buffer[] = []
+    for (const raw of rawImages) {
+      const buf = Buffer.from(stripDataUrl(raw), 'base64')
+      if (!buf.length) return NextResponse.json({ error: 'An image is empty.' }, { status: 400 })
+      if (buf.length > MAX_BYTES) return NextResponse.json({ error: 'An image is too large.' }, { status: 413 })
+      files.push(buf)
+    }
 
     const form = new FormData()
     form.append('prompt', prompt)
-    form.append('input_image_0', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'input.png')
+    files.forEach((buf, i) => {
+      form.append('input_image_' + i, new Blob([new Uint8Array(buf)], { type: 'image/png' }), 'input' + i + '.png')
+    })
     form.append('width', String(size))
     form.append('height', String(size))
 
