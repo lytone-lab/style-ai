@@ -1,5 +1,7 @@
 # Style AI: project notes
 
+FOR A FUTURE AI: read sections 2 (rules), 13 to 20 (features, current plan and specs) and 14 (what is unverified) first. Sections 1 to 12 are the earlier snapshot of the project.
+
 Last updated 2026-11-08. Repo: github.com/lytone-lab/style-ai. Local path: F:\STYLE.AI. Package name: style-ai-waitlist.
 This file records decisions, test results, research and rules so work can resume without the chat history.
 
@@ -61,7 +63,7 @@ Pricing facts seen in docs: Workers AI free allowance 10,000 neurons per day, th
 Addressed AFTER the build (my decision): (1) licence of the parsing model is unresolved (model page header says MIT, README says WTFPL, plus the training dataset terms); (2) the Cloudflare free allowance is a shared daily pool (also used by the wishlist preview route), fine for testing, not for users; (3) update the privacy page: photos go to Groq, Cloudflare and whichever server host is chosen (the current page says only cropped items, not faces, are uploaded).
 Other risks: the parser misses unusual garments and layers (build a 15 to 20 photo test set and measure the accept rate); colour drift and invented details in rebuilt images; content-filter false positives; in-browser inference is too slow; server host and cost unknown; free monthly cap number undecided.
 
-## 9. Build order (one step at a time)
+## 9. Build order (OLD; superseded by section 14)
 1. Extend the analysis fields (category, colour, pattern, visibility, confidence). Read src/app/api/outfit-check/route.ts and its consumers first.
 2. Research server hosting for the cutout model (price, speed, licence).
 3. Cutout pipeline and the test set.
@@ -84,3 +86,90 @@ Verified earlier: saved_outfits and wear_logs RLS policies (own-rows only).
 
 ## 12. Snapshot commits (revert with git reset --hard <sha>)
 e14b6d9 before wearLook fix; a249558 before crop editor fix; cdf500f before scan crop flow polish; fe46e81 before premium helper; dcc287a before lasso; 8142ecc before making lasso free; 3e4cccb before seg test cleanup. Later snapshots were printed in the terminal at the time.
+
+## 13. Features driving the design (decided 2026-11-08)
+Why pieces must be separated and individually usable (the owner's reasons).
+
+A. "Scan what I wore today" (wear logging without duplicates)
+- The user scans what they are wearing. Pieces that already exist in the closet are NOT saved again: a wear is logged for the matched closet item instead (wear_logs row; all wears from one scan share one outfit_id). Only genuinely new pieces go through the verify-and-save flow.
+- Why: duplicates split wear counts (1+1 instead of 2) and corrupt cost-per-wear, most-worn, versatility and the Outfit Builder's history. It also removes redundancy in the closet.
+- The scan still returns the harmony score plus ONE add-on suggestion chosen from the user's OWN closet (a piece they own, did not wear, that would improve the look). Never a purchase suggestion in this flow.
+- Example: navy blazer and white tee (both owned) plus new loafers (not owned). Blazer and tee show "Already in your closet" with the saved picture and only log a wear. The loafers appear as a new piece to verify and save. One add-on slide (for example a belt from the closet) with a one-line reason.
+- Today's code: lib/saveOutfit.ts splitKnown() matches by EXACT normalised name only. It needs the richer matching in section 16.
+
+B. "What should I wear?" stylist (THE MOST IMPORTANT FEATURE)
+- The user states the occasion and vibe in text or voice ("my friend's party", "prom", "I want to look like A, B, C"). The AI picks pieces from the user's real closet only and shows EACH PIECE IN ITS OWN SLIDE (one slide per item: cutout, name, one-line reason).
+- The user can object to a combination ("I don't like A with C"). The AI re-integrates a new combination WITHOUT removing the pieces the user did not mention.
+- Mechanism: the app keeps state per piece: kept, swap, or banned-with-another-piece. The AI fills only the slots that must change. The SERVER rejects any answer that changes a kept piece or reuses a banned pair, and retries.
+- If the closet cannot do the job (for example no formal shoes for prom) it says so. It never invents pieces. It may point to the existing gap-suggestion feature.
+- "Look like A, B, C" references are treated as vibe words only; the AI has no reference photos.
+- Avoid combinations worn recently (reuse the wear_logs logic already in /api/outfit-builder).
+- Build on /api/outfit-builder, which already validates ids against the real closet and uses profile preferences and wear history.
+
+C. Voice UI (REQUIRED for the stylist)
+- See section 18. Every action (tap or voice) must be one shared command so voice is a thin layer.
+
+D. Monetisation recap (section 4): free users get AI detection and cutouts with a monthly cap; premium gets AI-rebuilt images, retries and more scans. DEFAULT for stylist and voice (owner has not answered yet): available to everyone with a daily request cap, because speech-to-text is very cheap. Revisit.
+
+E. Principles from the owner
+- Verify before saving; rejecting makes the AI reconsider.
+- Premium closet images are AI-rebuilt only AFTER the owner approves them; keep the real cutout too.
+- Manual box and lasso are always free.
+- Before any feature or UI/UX proposal, research how fashion apps and Cal AI do it plus user reviews, explain it elaborately, then propose.
+
+## 14. Current build order (supersedes section 9)
+Status key: [ ] not started, [~] written but unverified, [x] verified.
+1. [~] Step 1: extend /api/outfit-check with `pieces` (spec in section 15). Patch written 2026-11-08. NOT verified until a tsc exit code 0 and a real scan's dev log (section 15) have been seen.
+2. [ ] "Already in your closet" matching plus the add-on suggestion (sections 13A and 16).
+3. [ ] Stylist v1, text only: per-item slides, keep/swap/ban, server-side validation (sections 13B and 17).
+4. [ ] Voice layer on the stylist (sections 13C and 18).
+5. [ ] Tag backfill for the existing ready closet items (formality, season, pattern, colours).
+6. [ ] Server hosting research, cutout pipeline and a 15 to 20 photo test set, then the review slides (sections 5, 6, 8). Items saved with the default 80% crop look bad in slides until this and the re-crop work are done.
+7. [ ] Premium rebuild (FLUX.2 klein), reject reasons, retries, colour check.
+8. [ ] Plans, quotas, paywall, server-side enforcement, privacy page, and the post-build risks in section 8.
+
+## 15. Step 1 spec: `pieces` in /api/outfit-check
+Observed before the change (route read in full on 2026-11-08): Groq model qwen/qwen3.8-27b, response_format json_object (the schema is only described inside the prompt, not enforced), max_tokens 800 with a comment about a 1000 output-token limit (NOT verified), a normalizeResult() that repairs off shapes, <think> tag stripping, and a strict isOutfitCheckResult() guard. Consumers of the reply: src/app/scan/page.tsx (its own OutfitCheckResult type, requires detected_items as strings), src/app/(main)/dashboard/page.tsx (scans.detected_items, first 3 chips), lib/saveOutfit.ts (writes scans.detected_items as [{name}]).
+Change: the model now returns `pieces` (max 6). Each piece has: name, category (top, bottom, outerwear, dress, shoes, bag, accessory, other), colors (1 or 2 plain names), pattern (solid, striped, checked, floral, graphic, textured, other), formality (casual, smart_casual, formal, athletic, lounge), season (all, warm, cool), visibility (full, partial, hidden), covered_by (only when not full), confidence (0 to 1).
+Back-compat: detected_items is derived from the piece names. If the model returns no valid pieces, detected_items falls back to whatever the model returned. Nothing that reads detected_items changes. The scan page type does not know about `pieces` yet (it ignores the extra field).
+max_tokens raised from 800 to 1000. RISK: a truncated reply makes the whole scan fail ("invalid format"). In dev the route logs finish_reason and usage; finish_reason "length" means truncated. If it appears, shorten the prompt or fields, or lower the piece cap, before raising max_tokens further.
+How to verify: run npm run dev, scan 2 or 3 outfits, read the terminal lines "[outfit-check] finish_reason ... usage ..." and "[outfit-check] pieces: ...".
+Not yet used anywhere: the new data is only logged. Section 16 consumes it next.
+
+## 16. Matching spec ("already in your closet")
+- Inputs: the scan's `pieces` and the closet items (ready, not deleted) with attrs.colors, category and tags. Existing items lack formality, season and pattern until the tag backfill.
+- Category must match (hard filter), then score colour overlap, pattern, name-token similarity and formality closeness. Optional later: compare cutout image embeddings.
+- Confident match: auto-match, show "Already in your closet" with a "not this one" button. Two close candidates: ask the user which one. No candidate: treat as new.
+- A wrong match logs a wear on the wrong item, so every match must be reversible before saving. Never auto-merge items.
+- Rules: one wear per piece per day; one outfit_id per scan; the scan date is today until a "worn on" date is added.
+- Add-on pick: choose from owned pieces not worn in this scan that fill a missing category (outerwear, belt, shoes, accessory) with compatible formality. Validate the id server-side and give a one-line reason.
+
+## 17. Stylist engine spec
+- Request: the user's text; the previous outfit; kept item ids; banned pairs; rejected item ids.
+- Response: slots (top, bottom, outerwear, shoes, accessory), each with an item_id and a short reason, plus a note when the closet cannot cover a slot.
+- Server validates every id against the user's ready closet, enforces the kept and banned rules, avoids recent combinations, caps retries, and falls back with an honest message.
+- UI: horizontal one-slide-per-item; each slide has keep and swap controls; a "wear this" action (logs wears, existing) and "save look" (existing saved_outfits table).
+- Closet items need richer tags (section 14, item 5).
+
+## 18. Voice spec
+- Push-to-talk first. Record audio in the browser, send it to a server route, transcribe, SHOW the transcript for correction, then run the same stylist request. Text input is always available.
+- All actions are shared commands: new look, swap <slot or item>, keep <item>, ban <pair>, next, wear this, save. Voice only maps speech to these commands.
+- Speech-to-text: Groq Whisper (whisper-large-v3-turbo, about $0.04 per audio hour, 10 second minimum billing per request; large-v3 about $0.111 per hour). By arithmetic one 10 second command is about $0.00011. Free-tier limits quoted by third parties: 20 requests per minute, 2,000 per day, 7,200 audio seconds per hour, 25 MB uploads, shared by ALL users, so fine for testing only.
+- Spoken replies: browser speech synthesis is free but untested on phones. Groq text-to-speech (Orpheus English, preview) is about $22 per million characters, roughly 0.7 cent per 300-character reply.
+- Untested: which recording formats phones produce and whether Groq accepts them; accuracy on Ugandan-accented English. Do not store audio. Disclose it in the privacy page. The microphone needs HTTPS (localhost is fine).
+
+## 19. Research summary (2026-11-08; sources are store listings, release notes, review roundups and blogs; many are machine-written or from competitors; the apps were not opened)
+- Acloset: AI stylist chat ("what should I wear today?", "does this match?"), four stylist personalities, daily suggestions from weather and schedule. https://mwm.ai/apps/acloset-ai-fashion-assistant/1542311809 and https://www.acloset.app/announcements/6-1-0-update-news-696503
+- Whering "Dress Me": shows outfit combinations one at a time to accept or reject, like a dating app; wear tracking and weather suggestions. https://aicentral.substack.com/p/your-personal-ai-stylist and https://www.wearview.co/blog/best-ai-fashion-stylist-apps
+- Alta: generates outfits for any event from the closet; "ask for outfits with that specific jacket"; reviewers like new combinations from owned clothes; recommendations improve only once much of the closet is digitised. https://apps.apple.com/gb/app/id6481705400 and the WearView roundup above.
+- Fits: chat can rate an outfit, show similar clothes you own from a photo, find missing items; free with a daily message limit. https://www.fits-app.com/knowledge/chat-with-ai-stylist
+- Get Outfit: dislike items to personalise. AyaVogue and StyleAI Dress Better: free daily or single use, unlimited on premium.
+- Voice in fashion apps is rare: Google Assistant and Alexa stylists (StyleHacks, Able Style) and one tool advertising a voice agent. No user reviews of voice in a closet app were found, so user reaction is unknown. https://fashionunited.uk/news/retail/voice-controlled-style-tool-stylehacks-launches-for-mobile/2019022141707
+- Not found: any app that pins some pieces and swaps others in a combination, or that logs wears automatically from a photo. This may be a real gap or just unseen.
+- Groq pricing sources: https://console.groq.com/docs/speech-to-text and https://www.developersdigest.tech/models/speech/groq and https://spokenly.app/blog/free-speech-to-text-apis
+
+## 20. Open questions and defaults
+- Voice and stylist: free with a daily cap (default) or premium only? Owner has not decided.
+- The free monthly cap number for AI detection depends on real cost per scan (hosting not chosen; neuron usage never measured).
+- Real Cloudflare neuron usage per edit has never been reported; read the Workers AI usage in the Cloudflare dashboard.
+- Post-build risks (owner's decision to handle after the build): the parsing-model licence (MIT vs WTFPL plus dataset terms), the shared Cloudflare free allowance, the privacy page update (Groq, Cloudflare, voice audio, chosen server host).
