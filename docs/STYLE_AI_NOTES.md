@@ -1,0 +1,86 @@
+# Style AI: project notes
+
+Last updated 2026-11-08. Repo: github.com/lytone-lab/style-ai. Local path: F:\STYLE.AI. Package name: style-ai-waitlist.
+This file records decisions, test results, research and rules so work can resume without the chat history.
+
+## 1. What the product is
+"Cal AI for fashion": a mobile-first AI wardrobe app. Loop: scan an outfit photo, AI detects the garments, pieces are saved to a closet as cutouts, the app tracks wears, cost-per-wear, versatility and colours, and suggests missing pieces.
+
+## 2. Working rules (how to help me)
+- I work ONLY in Windows PowerShell 5.1, no editor and no GUI. Every change must be a pasteable script that writes the files. Never say "create a file and paste this".
+- Patch shape: (1) read-only checks, (2) dry run in memory with an exact-string COUNT CHECK per anchor (throw and write NOTHING if a count is wrong), (3) git add -A, git commit "snapshot ...", print the revert command (git reset --hard <sha>), (4) write with UTF-8 no BOM, (5) verify with Select-String, run .\node_modules\.bin\tsc.cmd --noEmit and print the exit code.
+- Never guess file contents or paths. If a file has not been seen, give a read-only command that prints it with line numbers and wait.
+- Never claim success without seeing the tsc exit code or a screenshot from me.
+- Installs only as: npm.cmd install <pkg> --legacy-peer-deps --prefer-offline --loglevel http --fetch-retries=10 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000. Never run npm audit fix --force. My network is very bad and drops (ECONNRESET, schannel closed abruptly).
+- Big downloads: curl.exe -L --fail --show-error -C - inside an OUTER PowerShell loop that re-reads the file size each attempt. Do NOT use curl's own --retry (it restarts from zero). Add --connect-timeout 30 --speed-limit 1000 --speed-time 60 as a stall guard. Verify the SHA-256 at the end.
+- Be terse. One step per message. Bold the key takeaway. Never tell me to rest or take a break.
+- PowerShell gotchas: a one-item array of arrays gets flattened (use ,@(...)). Use single-quoted here-strings so $ and backticks are not expanded. Use [regex]/Substring for multi-line replaces. PSReadLine "Oops, something went wrong" and Git LF/CRLF warnings are harmless noise.
+- NEW RULE (2026-11-08): before proposing or building ANY feature or UI/UX, first explain elaborately how existing fashion apps and Cal AI look and apply that feature (flow, screens, what is free or paid) and what users say in reviews. I do not use these apps myself. State the quality of the sources.
+
+## 3. Stack
+Next.js 15.5 (App Router, webpack in dev), React 19, Tailwind v4 (tokens in @theme static in src/app/globals.css), TypeScript, Supabase (Auth, Postgres, Storage bucket "outfits"), Groq (model qwen/qwen3.8-27b for the vision outfit check, gap suggestions and the outfit builder), Cloudflare Workers AI (FLUX.1 schnell for wishlist previews), @imgly/background-removal 1.7 (client-side), onnxruntime-web 1.21.0 (must stay installed), zustand 5, vaul, recharts 3.
+Env variable NAMES in .env.local: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, NEXT_PUBLIC_DEV_PREMIUM (dev-only premium switch: remove before deploying).
+Design: cream "paper editorial" with oxblood accent, serif headings, max-w-md mobile column. NOTE: two sets of token values have been quoted (canvas #F5F2EC / accent #8C1D2C versus #FAF8F5 / #6B1D2C). Read globals.css before relying on either.
+
+## 4. Product decisions
+- Lasso crop is FREE for everyone (it is only a canvas polygon clip, no AI cost). The premium gate was built and then removed.
+- Free users: AI auto-detection and cutouts with a MONTHLY CAP (the number is undecided and depends on cost per scan). Manual box and lasso are always free.
+- Premium: AI-rebuilt studio images, higher quality, retries, more scans.
+- For premium, closet pieces are the AI-rebuilt images, saved ONLY AFTER I approve them. Keep the real cutout too (one-tap "use original").
+- The user verifies each piece in the "Pieces identified" slides; rejecting makes the AI reconsider and regenerate. Retries are capped (2 to 3), then the manual crop opens.
+- Cutout segmentation will run on a server (not in the browser). The host is NOT chosen yet.
+- Premium status, quotas and rate limits must be enforced server-side, never only in the app.
+- Workflow I want: photo from storage now (live camera later), outfit analysed, premium users get pieces extracted and regenerated automatically, I verify them.
+
+## 5. Redesigned pipeline (one scan)
+1. Upload on the phone: downscale to about 1024 px, keep the offline queue.
+2. Analyse (Groq, existing /api/outfit-check, to be extended): per piece return name, category (top, bottom, outerwear, dress, shoes, bag, accessory), colour, pattern/material, visibility (full, partial, hidden) with what covers it, and a confidence marker. Cap at about 6 pieces. Rough positions or boxes are an untested idea.
+3. Locate and cut out (server): clothes-parsing model labels pixels. Map each analysed piece to labels (top to upper-clothes, bottom to pants/skirt/dress, shoes to both shoe labels, bag to bag). The analysis wins when they disagree. Clean up: drop stray fragments, tidy edges. For layered same-class garments, try splitting by the analysed colours (untested idea).
+4. Decide whether a piece needs rebuilding: partial/hidden per analysis, or fragmented or tiny mask. Clean and fully visible pieces keep the real cutout. Free users who need help see a "Complete with Premium" hint plus the manual tools. Premium goes to step 5.
+5. Rebuild (premium, Cloudflare FLUX.2 klein 4B): inputs are a crop of my photo around the piece plus the real cutout, with a prompt built from the analysis (no typing). Safeguards: compare the result's dominant colour with the real pixels and auto-retry once on drift; if the content filter blocks it, retry with a tighter garment crop, then fall back to manual. Input images under 512 px (448 used in tests).
+6. Review slides: shimmer tiles that fill as each piece finishes (3 in parallel), badge "AI rebuilt" or "From your photo", accept and reject buttons. Reject reasons: wrong colour, wrong shape, not my item, still cut off. Save stores only accepted pieces.
+7. Save: existing saveOutfit pipeline plus provenance in attrs (rebuilt or not, model, version) and a usage counter.
+Where things run: analysis on Groq (exists), cutout on a server (TBD), rebuild on Cloudflare (tested), quality checks and manual crop on the phone.
+Server needs: user_plans table (SQL proposed, NOT confirmed run), a usage counter, quota checks in every route.
+
+## 6. What was tested (results)
+Segmentation model: SegFormer b2 clothes (quantized ONNX, 28,837,959 bytes, sha256 2b18fbdd196a7ee12702c2fceaa6f812fe70d1154573a43bd62667b9157ee48d) from Xenova/segformer_b2_clothes. Full fp32 is about 105 MB and fp16 about 53 MB (fp16 not tried; may not run on the CPU wasm path). Input 512x512, ImageNet mean/std, output logits 1x18x128x128. 18 labels: Background, Hat, Hair, Sunglasses, Upper-clothes, Skirt, Pants, Dress, Belt, Left-shoe, Right-shoe, Face, Left-leg, Right-leg, Left-arm, Right-arm, Bag, Scarf.
+In the browser (onnxruntime-web, 1 thread): first model load about 51 s, inference about 15 to 37 s per photo. Too slow, so it goes server-side.
+Worked well: denim jacket, red pants and beanie, cargo set with sneakers, floral dress. Failed: sandals (tiny fragments), unusual runway ribbon dress (shredded), flat-lays (shirt and pants merged, hanger read as Hat, pants read as Bag), suit (jacket, vest and trousers all Upper-clothes), same-class layers. Hidden parts (denim pants under the jacket) stay cut off. My mask cleanup (majority filter and small-fragment removal) removed only 0 to 8 pixels: not worth polishing. The model has no outerwear label.
+Regeneration: Cloudflare SD 1.5 inpainting (@cf/runwayml/stable-diffusion-v1-5-inpainting) returned a black image in 5 of 8 runs and unrelated or poor output otherwise (my mask design was also flawed). Verdict: not usable. FLUX.2 klein 4B (@cf/black-forest-labs/flux-2-klein-4b, multipart form with input_image_0, input_image_1, width, height, prompt): with only a cutout it invented wrong garments (trousers became shorts, skirt became a dress, tee became a hoodie). With the full photo plus the cutout plus the garment word, the denim jacket came back faithful (it invented a small neck label) and trousers were plausible but greyer than in the photo. The blue tee failed: the cutout was under 64 px ("width must be at least 64 pixels") and a separate run was blocked by Cloudflare's content filter (possible false positive). Edits took about 5 to 14 s.
+Pricing facts seen in docs: Workers AI free allowance 10,000 neurons per day, then $0.011 per 1,000 neurons. klein-4B unit price $0.000059 per input 512x512 tile and $0.000287 per output tile. My ESTIMATE is about 31 neurons per 512 edit and about 110 for a 1024 edit (not measured; real usage from the Cloudflare dashboard was never reported).
+
+## 7. Competitor research (sources: app listings, release notes, review summaries; many summaries are AI-generated and some blogs are competitors; I could not open the apps)
+- Acloset (closest competitor): Smart Detector takes a mirror selfie or any photo, detects each piece and adds them separately; up to 4 pieces are shown on a preview screen, about 10 seconds per photo; Beautify restores messy shots to store-quality images; a higher-quality Smart Detector Pro exists while the basic detector stays free. Free up to 100 items, paid tiers about $3.99 to $24.99 per month. Reviews: good background removal with manual editing; glitches when adding, crashes in the crop and retouch screen; some want a one-time purchase; AI outfit suggestions can be nonsensical.
+- Cal AI: photo-first, results in seconds, a "Fix Results" button for corrections, claimed about 90% accuracy (users say portion size is the weak point). Biggest complaints: the scan itself is behind the paywall, pricing hidden until after setup, trial billing and cancellation or refund trouble. One review says photos are used for model training.
+- Whering: add own photos with background removal, or import from retailers or a large product database. Praise for outfit planning; complaints about background removal errors, no manual restore or erase, slow uploads and crashes.
+- Indyx and Stylebook: manual, about 2 minutes per item (about 5.5 hours for an average 166-item closet); Indyx can import from email receipts and links; Stylebook is a one-time $4.99. Setup time is the universal pain.
+- Lessons: auto-detect from one photo is the differentiator; keep manual correction one tap away; verify-and-reject is a proven pattern; do not paywall the whole core scan; be upfront about price and cancelling.
+
+## 8. Risks and post-build checklist
+Addressed AFTER the build (my decision): (1) licence of the parsing model is unresolved (model page header says MIT, README says WTFPL, plus the training dataset terms); (2) the Cloudflare free allowance is a shared daily pool (also used by the wishlist preview route), fine for testing, not for users; (3) update the privacy page: photos go to Groq, Cloudflare and whichever server host is chosen (the current page says only cropped items, not faces, are uploaded).
+Other risks: the parser misses unusual garments and layers (build a 15 to 20 photo test set and measure the accept rate); colour drift and invented details in rebuilt images; content-filter false positives; in-browser inference is too slow; server host and cost unknown; free monthly cap number undecided.
+
+## 9. Build order (one step at a time)
+1. Extend the analysis fields (category, colour, pattern, visibility, confidence). Read src/app/api/outfit-check/route.ts and its consumers first.
+2. Research server hosting for the cutout model (price, speed, licence).
+3. Cutout pipeline and the test set.
+4. Review slides UI on the free path first with real cutouts.
+5. Premium rebuild with reject reasons, retries and the colour check.
+6. Plans, quotas, paywall, privacy page.
+
+## 10. Unconfirmed or open
+- tsc exit codes were NOT seen for: seg cleanup patch, regen test patch, edit test patch, edit test v2 patch (the dev pages ran in the browser).
+- Lasso on the real /scan page: screenshots never seen.
+- user_plans SQL: not confirmed run.
+- wear_logs has no check that item_id belongs to the user (low severity, unexploitable in practice, harden before launch).
+- npm run build (ESLint) status not rechecked this session.
+- Older backlog: re-crop from the item sheet for old default-cropped items, account deletion (service-role route), cream palette for try-on and admin pages, fuzzy repeat-garment matching, per-user currency, wiring the scan page to the store's scan slice, PWA manifest, deployment, payments or paywall provider undecided.
+
+## 11. Files added or changed in the 2026-11-07/08 sessions
+Added: src/lib/premium.ts (usePremium; reads user_plans; NEXT_PUBLIC_DEV_PREMIUM override). Dev-only pages, 404 in production: src/app/dev/seg, src/app/dev/regen, src/app/dev/edit. Dev-only routes, 404 in production: src/app/api/dev-regen/route.ts, src/app/api/dev-edit/route.ts. Gitignored local assets: public/models/segformer_b2_clothes_q.onnx, public/ort/ (ort.wasm.min.js, ort-wasm-simd-threaded.wasm, ort-wasm-simd-threaded.mjs).
+Changed: src/app/scan/page.tsx (crop editor rewritten with correct image-frame math, pointer capture, lasso mode, crop-flow polish), src/lib/saveOutfit.ts (lasso points through crop), src/app/(main)/outfits/page.tsx (wearLook now logs only owned ready pieces, local-date worn_on), .gitignore (build.log, dev.log, public/models/, public/ort/).
+Verified earlier: saved_outfits and wear_logs RLS policies (own-rows only).
+
+## 12. Snapshot commits (revert with git reset --hard <sha>)
+e14b6d9 before wearLook fix; a249558 before crop editor fix; cdf500f before scan crop flow polish; fe46e81 before premium helper; dcc287a before lasso; 8142ecc before making lasso free; 3e4cccb before seg test cleanup. Later snapshots were printed in the terminal at the time.
